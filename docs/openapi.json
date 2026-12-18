@@ -93,7 +93,7 @@
                 }
               }
             },
-            "description" : "IDEMPOTENCY_KEY_MISSING, or invalid fields (named in fields)"
+            "description" : "IDEMPOTENCY_KEY_MISSING; invalid or unreadable fields, named in fields; or a body that is not JSON"
           },
           "404" : {
             "content" : {
@@ -153,6 +153,16 @@
             },
             "description" : "The booking request as it is now"
           },
+          "400" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description" : "A path id that is not a number, named in fields"
+          },
           "404" : {
             "content" : {
               "application/json" : {
@@ -193,6 +203,16 @@
               }
             },
             "description" : "The reservations"
+          },
+          "400" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description" : "A path id or date filter that is not in a valid format, named in fields"
           }
         },
         "summary" : "List reservations, optionally for one date; cancelled ones are left out",
@@ -237,7 +257,7 @@
                 }
               }
             },
-            "description" : "Invalid fields, named in fields"
+            "description" : "Invalid or unreadable fields, named in fields; or a body that is not JSON"
           },
           "404" : {
             "content" : {
@@ -291,6 +311,16 @@
           "204" : {
             "description" : "Cancelled"
           },
+          "400" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description" : "A path id or date filter that is not in a valid format, named in fields"
+          },
           "404" : {
             "content" : {
               "application/json" : {
@@ -326,6 +356,16 @@
               }
             },
             "description" : "The reservation"
+          },
+          "400" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description" : "A path id or date filter that is not in a valid format, named in fields"
           },
           "404" : {
             "content" : {
@@ -381,7 +421,7 @@
                 }
               }
             },
-            "description" : "Invalid fields, named in fields"
+            "description" : "Invalid or unreadable fields, named in fields; or a body that is not JSON"
           },
           "404" : {
             "content" : {
@@ -444,6 +484,16 @@
               }
             },
             "description" : "The events"
+          },
+          "400" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description" : "A path id or date filter that is not in a valid format, named in fields"
           },
           "404" : {
             "content" : {
@@ -520,7 +570,7 @@
                 }
               }
             },
-            "description" : "Invalid fields, named in fields"
+            "description" : "Invalid or unreadable fields, named in fields; or a body that is not JSON"
           }
         },
         "summary" : "Add a table",
@@ -542,6 +592,16 @@
         "responses" : {
           "204" : {
             "description" : "Removed"
+          },
+          "400" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description" : "A path id that is not a number, named in fields"
           },
           "404" : {
             "content" : {
@@ -578,6 +638,16 @@
               }
             },
             "description" : "The table"
+          },
+          "400" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description" : "A path id that is not a number, named in fields"
           },
           "404" : {
             "content" : {
@@ -633,7 +703,7 @@
                 }
               }
             },
-            "description" : "Invalid fields, named in fields"
+            "description" : "Invalid or unreadable fields, named in fields; or a body that is not JSON"
           },
           "404" : {
             "content" : {

@@ -10,16 +10,26 @@ import com.selassies.table.exception.NotFoundException;
 import com.selassies.table.exception.TableTakenException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import tools.jackson.core.JacksonException;
 
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.stream.Collectors;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
+
+    private static final String INVALID_REQUEST = "Invalid request";
+    private static final String NOT_JSON = "Request body is missing or is not valid JSON";
+    private static final String WRONG_FORMAT = "has a value of the wrong type or format";
 
     // code and alternatives are left out when empty, so the existing 400 and 404 bodies keep
     // exactly their fields.
@@ -43,7 +53,21 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiError> invalid(MethodArgumentNotValidException ex) {
         Map<String, String> fields = new LinkedHashMap<>();
         ex.getBindingResult().getFieldErrors().forEach(f -> fields.put(f.getField(), f.getDefaultMessage()));
-        return build(HttpStatus.BAD_REQUEST, "Invalid request", fields);
+        return build(HttpStatus.BAD_REQUEST, INVALID_REQUEST, fields);
+    }
+
+    // A value that cannot be read, such as "time": "25:99", is reported like any other bad field.
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ResponseEntity<ApiError> unreadable(HttpMessageNotReadableException ex) {
+        return badField(ex)
+                .map(field -> build(HttpStatus.BAD_REQUEST, INVALID_REQUEST,
+                        Map.of(field, WRONG_FORMAT)))
+                .orElseGet(() -> build(HttpStatus.BAD_REQUEST, NOT_JSON, Map.of()));
+    }
+
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<ApiError> wrongType(MethodArgumentTypeMismatchException ex) {
+        return build(HttpStatus.BAD_REQUEST, INVALID_REQUEST, Map.of(ex.getName(), WRONG_FORMAT));
     }
 
     @ExceptionHandler(IdempotencyKeyMissingException.class)
@@ -74,6 +98,18 @@ public class GlobalExceptionHandler {
     private ApiError refusal(HttpStatus status, BookingRefusedException ex) {
         return new ApiError(Instant.now(), status.value(), status.getReasonPhrase(),
                 ex.getMessage(), Map.of(), ex.getCode(), null);
+    }
+
+    // Empty when the body is missing or is not JSON at all, so there is no field to name.
+    private static Optional<String> badField(HttpMessageNotReadableException ex) {
+        if (!(ex.getCause() instanceof JacksonException jackson)) {
+            return Optional.empty();
+        }
+        String path = jackson.getPath().stream()
+                .map(JacksonException.Reference::getPropertyName)
+                .filter(Objects::nonNull)
+                .collect(Collectors.joining("."));
+        return path.isEmpty() ? Optional.empty() : Optional.of(path);
     }
 
     private ResponseEntity<ApiError> respond(HttpStatus status, ApiError body) {

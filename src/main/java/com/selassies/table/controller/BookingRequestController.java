@@ -59,7 +59,8 @@ public class BookingRequestController {
                     @Header(name = IDEMPOTENCY_REPLAYED, description = "Always true on a retry",
                             schema = @Schema(type = "string"))})
     @ApiResponse(responseCode = "400",
-            description = "IDEMPOTENCY_KEY_MISSING, or invalid fields (named in fields)",
+            description = "IDEMPOTENCY_KEY_MISSING; invalid or unreadable fields, named in "
+                    + "fields; or a body that is not JSON",
             content = @Content(mediaType = "application/json",
                     schema = @Schema(implementation = ApiError.class)))
     @ApiResponse(responseCode = "404", description = "No table with that id",
@@ -94,6 +95,10 @@ public class BookingRequestController {
     @GetMapping("/{id}")
     @Operation(summary = "Read a booking request and its current outcome")
     @ApiResponse(responseCode = "200", description = "The booking request as it is now")
+    @ApiResponse(responseCode = "400",
+            description = "A path id that is not a number, named in fields",
+            content = @Content(mediaType = "application/json",
+                    schema = @Schema(implementation = ApiError.class)))
     @ApiResponse(responseCode = "404", description = "No booking request with that id",
             content = @Content(mediaType = "application/json",
                     schema = @Schema(implementation = ApiError.class)))

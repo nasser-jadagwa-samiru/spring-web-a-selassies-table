@@ -46,19 +46,19 @@ class OpenApiContractTest {
         return Stream.of(
                 arguments("/api/booking-requests", "post",
                         List.of("200", "201", "400", "404", "409", "422")),
-                arguments("/api/booking-requests/{id}", "get", List.of("200", "404")),
-                arguments("/api/reservations", "get", List.of("200")),
+                arguments("/api/booking-requests/{id}", "get", List.of("200", "400", "404")),
+                arguments("/api/reservations", "get", List.of("200", "400")),
                 arguments("/api/reservations", "post", List.of("201", "400", "404", "409", "422")),
-                arguments("/api/reservations/{id}", "get", List.of("200", "404")),
+                arguments("/api/reservations/{id}", "get", List.of("200", "400", "404")),
                 arguments("/api/reservations/{id}", "put",
                         List.of("200", "400", "404", "409", "422")),
-                arguments("/api/reservations/{id}", "delete", List.of("204", "404")),
-                arguments("/api/reservations/{id}/history", "get", List.of("200", "404")),
+                arguments("/api/reservations/{id}", "delete", List.of("204", "400", "404")),
+                arguments("/api/reservations/{id}/history", "get", List.of("200", "400", "404")),
                 arguments("/api/tables", "get", List.of("200")),
                 arguments("/api/tables", "post", List.of("201", "400")),
-                arguments("/api/tables/{id}", "get", List.of("200", "404")),
+                arguments("/api/tables/{id}", "get", List.of("200", "400", "404")),
                 arguments("/api/tables/{id}", "put", List.of("200", "400", "404")),
-                arguments("/api/tables/{id}", "delete", List.of("204", "404")));
+                arguments("/api/tables/{id}", "delete", List.of("204", "400", "404")));
     }
 
     @ParameterizedTest(name = "{1} {0} documents {2}")

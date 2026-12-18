@@ -23,6 +23,10 @@ import java.util.List;
 @Tag(name = "Tables")
 public class TableController {
 
+    private static final String BAD_ID = "A path id that is not a number, named in fields";
+    private static final String BAD_BODY = "Invalid or unreadable fields, named in fields; or a "
+            + "body that is not JSON";
+
     private final TableService service;
 
     public TableController(TableService service) { this.service = service; }
@@ -35,6 +39,9 @@ public class TableController {
     @GetMapping("/{id}")
     @Operation(summary = "Fetch one table")
     @ApiResponse(responseCode = "200", description = "The table")
+    @ApiResponse(responseCode = "400", description = BAD_ID,
+            content = @Content(mediaType = "application/json",
+                    schema = @Schema(implementation = ApiError.class)))
     @ApiResponse(responseCode = "404", description = "No table with that id",
             content = @Content(mediaType = "application/json",
                     schema = @Schema(implementation = ApiError.class)))
@@ -44,7 +51,7 @@ public class TableController {
     @Operation(summary = "Add a table")
     @ApiResponse(responseCode = "201", description = "Table created",
             headers = @Header(name = "Location", schema = @Schema(type = "string")))
-    @ApiResponse(responseCode = "400", description = "Invalid fields, named in fields",
+    @ApiResponse(responseCode = "400", description = BAD_BODY,
             content = @Content(mediaType = "application/json",
                     schema = @Schema(implementation = ApiError.class)))
     public ResponseEntity<TableResponse> create(@Valid @RequestBody TableRequest request) {
@@ -57,7 +64,7 @@ public class TableController {
     @PutMapping("/{id}")
     @Operation(summary = "Change a table")
     @ApiResponse(responseCode = "200", description = "The changed table")
-    @ApiResponse(responseCode = "400", description = "Invalid fields, named in fields",
+    @ApiResponse(responseCode = "400", description = BAD_BODY,
             content = @Content(mediaType = "application/json",
                     schema = @Schema(implementation = ApiError.class)))
     @ApiResponse(responseCode = "404", description = "No table with that id",
@@ -70,6 +77,9 @@ public class TableController {
     @DeleteMapping("/{id}")
     @Operation(summary = "Remove a table")
     @ApiResponse(responseCode = "204", description = "Removed")
+    @ApiResponse(responseCode = "400", description = BAD_ID,
+            content = @Content(mediaType = "application/json",
+                    schema = @Schema(implementation = ApiError.class)))
     @ApiResponse(responseCode = "404", description = "No table with that id",
             content = @Content(mediaType = "application/json",
                     schema = @Schema(implementation = ApiError.class)))

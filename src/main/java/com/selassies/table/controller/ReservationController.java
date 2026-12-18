@@ -27,6 +27,11 @@ import java.util.List;
         + "existing booking app. Writes follow the same booking rules as booking requests.")
 public class ReservationController {
 
+    private static final String BAD_ID = "A path id or date filter that is not in a valid format, "
+            + "named in fields";
+    private static final String BAD_BODY = "Invalid or unreadable fields, named in fields; or a "
+            + "body that is not JSON";
+
     private final ReservationService service;
 
     public ReservationController(ReservationService service) { this.service = service; }
@@ -34,6 +39,9 @@ public class ReservationController {
     @GetMapping
     @Operation(summary = "List reservations, optionally for one date; cancelled ones are left out")
     @ApiResponse(responseCode = "200", description = "The reservations")
+    @ApiResponse(responseCode = "400", description = BAD_ID,
+            content = @Content(mediaType = "application/json",
+                    schema = @Schema(implementation = ApiError.class)))
     public List<ReservationResponse> list(
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
         return service.list(date);
@@ -42,6 +50,9 @@ public class ReservationController {
     @GetMapping("/{id}")
     @Operation(summary = "Fetch one reservation")
     @ApiResponse(responseCode = "200", description = "The reservation")
+    @ApiResponse(responseCode = "400", description = BAD_ID,
+            content = @Content(mediaType = "application/json",
+                    schema = @Schema(implementation = ApiError.class)))
     @ApiResponse(responseCode = "404",
             description = "No reservation with that id, or it was cancelled",
             content = @Content(mediaType = "application/json",
@@ -53,6 +64,9 @@ public class ReservationController {
             description = "Works for cancelled reservations too. Reservations seeded at startup "
                     + "start with an empty history.")
     @ApiResponse(responseCode = "200", description = "The events")
+    @ApiResponse(responseCode = "400", description = BAD_ID,
+            content = @Content(mediaType = "application/json",
+                    schema = @Schema(implementation = ApiError.class)))
     @ApiResponse(responseCode = "404", description = "No reservation with that id ever existed",
             content = @Content(mediaType = "application/json",
                     schema = @Schema(implementation = ApiError.class)))
@@ -64,7 +78,7 @@ public class ReservationController {
     @Operation(summary = "Make a reservation (not retry-safe: use booking requests for that)")
     @ApiResponse(responseCode = "201", description = "Reservation created",
             headers = @Header(name = "Location", schema = @Schema(type = "string")))
-    @ApiResponse(responseCode = "400", description = "Invalid fields, named in fields",
+    @ApiResponse(responseCode = "400", description = BAD_BODY,
             content = @Content(mediaType = "application/json",
                     schema = @Schema(implementation = ApiError.class)))
     @ApiResponse(responseCode = "404", description = "No table with that id",
@@ -86,7 +100,7 @@ public class ReservationController {
     @PutMapping("/{id}")
     @Operation(summary = "Change a reservation")
     @ApiResponse(responseCode = "200", description = "The changed reservation")
-    @ApiResponse(responseCode = "400", description = "Invalid fields, named in fields",
+    @ApiResponse(responseCode = "400", description = BAD_BODY,
             content = @Content(mediaType = "application/json",
                     schema = @Schema(implementation = ApiError.class)))
     @ApiResponse(responseCode = "404",
@@ -108,6 +122,9 @@ public class ReservationController {
             description = "The record is kept with status CANCELLED for its history, but these "
                     + "endpoints then treat it as gone.")
     @ApiResponse(responseCode = "204", description = "Cancelled")
+    @ApiResponse(responseCode = "400", description = BAD_ID,
+            content = @Content(mediaType = "application/json",
+                    schema = @Schema(implementation = ApiError.class)))
     @ApiResponse(responseCode = "404",
             description = "No reservation with that id, or it was already cancelled",
             content = @Content(mediaType = "application/json",
