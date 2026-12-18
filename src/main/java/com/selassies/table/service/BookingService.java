@@ -7,7 +7,6 @@ import com.selassies.table.exception.NotFoundException;
 import com.selassies.table.exception.TableTakenException;
 import com.selassies.table.model.DiningTable;
 import com.selassies.table.model.Reservation;
-import com.selassies.table.model.Sitting;
 import com.selassies.table.repository.DiningTableRepository;
 import com.selassies.table.repository.ReservationRepository;
 import org.springframework.stereotype.Service;
@@ -27,16 +26,21 @@ public class BookingService {
     private final ReservationRules rules;
     private final Clock clock;
     private final ReservationWriteLock writeLock;
+    private final TableAvailability availability;
+    private final AlternativesFinder alternatives;
 
     public BookingService(ReservationRepository reservations, DiningTableRepository tables,
                           ReservationHistoryService history, ReservationRules rules, Clock clock,
-                          ReservationWriteLock writeLock) {
+                          ReservationWriteLock writeLock, TableAvailability availability,
+                          AlternativesFinder alternatives) {
         this.reservations = reservations;
         this.tables = tables;
         this.history = history;
         this.rules = rules;
         this.clock = clock;
         this.writeLock = writeLock;
+        this.availability = availability;
+        this.alternatives = alternatives;
     }
 
     public Reservation create(Reservation candidate, String via) {
@@ -89,17 +93,11 @@ public class BookingService {
     }
 
     private void requireFreeSitting(Reservation candidate) {
-        Sitting wanted = candidate.sitting(rules.sittingDuration());
-        reservations.findByTableId(candidate.getTableId()).stream()
-                .filter(existing -> !existing.isCancelled())
-                .filter(existing -> !existing.getId().equals(candidate.getId()))
-                .map(existing -> existing.sitting(rules.sittingDuration()))
-                .filter(wanted::overlaps)
-                .findFirst()
+        availability.findClash(candidate.tableSitting(rules.sittingDuration()), candidate.getId())
                 .ifPresent(taken -> {
                     throw new TableTakenException("Table %d is booked %s–%s".formatted(
                             candidate.getTableId(), taken.start().format(CLOCK_TIME),
-                            taken.end().format(CLOCK_TIME)));
+                            taken.end().format(CLOCK_TIME)), alternatives.findFor(candidate));
                 });
     }
 }

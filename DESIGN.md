@@ -143,8 +143,9 @@ When a table is taken, the 409 body also says what *is* free. Example: table 3 i
     "sameTime":  [ { "tableId": 2, "seats": 4, "area": "Main floor" },
                    { "tableId": 4, "seats": 6, "area": "Terrace" } ] } }
 ```
-- **sameTable:** step outwards from the requested time in 30-minute steps and return up to 3 times, nearest first, when this table is free for a full sitting.
+- **sameTable:** step outwards from the requested time in 30-minute steps, on the same day only, and return up to 3 times, nearest first, when this table is free for a full sitting. On a tie the earlier time comes first.
 - **sameTime:** up to 3 other tables that are free at the requested time and have enough seats, same `area` first. Table 1 is left out above because it has 2 seats.
+- A 409 from the old `POST` and `PUT /api/reservations` carries the same alternatives. When a booking is being moved, its own current sitting does not count as taken.
 - Every alternative follows the same rules as a booking: within opening hours (that is why 21:00, the first time after the booking ends, is not offered), not in the past, and free for a full 2-hour sitting.
 
 **Value:** a "no" becomes "not then, but this works". The diner rebooks in one tap instead of leaving, and the restaurant keeps a booking it would otherwise lose. The body contains no other diners' names or phone numbers.

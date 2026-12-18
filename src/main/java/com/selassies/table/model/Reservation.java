@@ -48,9 +48,16 @@ public class Reservation {
         return new Reservation(this, id, at);
     }
 
+    public LocalDateTime start() {
+        return date.atTime(time);
+    }
+
     public Sitting sitting(Duration length) {
-        LocalDateTime start = date.atTime(time);
-        return new Sitting(start, start.plus(length));
+        return Sitting.startingAt(start(), length);
+    }
+
+    public TableSitting tableSitting(Duration length) {
+        return new TableSitting(tableId, sitting(length));
     }
 
     public ReservationStatus getStatus() {
