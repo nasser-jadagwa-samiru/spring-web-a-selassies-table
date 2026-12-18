@@ -50,7 +50,7 @@ Times come back as `HH:mm:ss`, the format the existing endpoints already use; re
 ## 4. Status codes
 
 Errors use the existing `ApiError` shape (`timestamp, status, error, message, fields`). Two optional fields are added, and both are left out of the JSON when empty, so existing 400 and 404 bodies keep exactly the fields they have today:
-- `code`: set only where one status has more than one meaning (the two 400s, the 409 and the 422s).
+- `code`: set only where the status alone does not say what went wrong: the missing-key 400, the 409 and the 422s.
 - `alternatives`: set only on a 409 (§8).
 
 | Situation | Status | `code` | Why this status |
@@ -58,7 +58,9 @@ Errors use the existing `ApiError` shape (`timestamp, status, error, message, fi
 | Booking created | **201** + `Location` | — | A new resource now exists. |
 | Same key, same body (a retry) | **200** + `Location` + `Idempotency-Replayed: true` | — | Nothing new was created. Returns the booking request's current state. |
 | `Idempotency-Key` header missing or blank | **400** | `IDEMPOTENCY_KEY_MISSING` | The request is malformed. Retry safety is required on this endpoint. |
-| Invalid fields (missing date, party size 0, …) | **400** | — (`fields` names each bad field) | Malformed input. The same body the existing endpoints return today. |
+| Invalid fields (missing date, party size 0, …) or a value that cannot be read (`"time": "25:99"`, `"partySize": "three"`) | **400** | — (`fields` names each bad field) | Malformed input. The same body the existing endpoints return today. |
+| Body missing or not JSON | **400** | — (`message` says so; no field to name) | Malformed input. |
+| A path id or `?date=` filter in the wrong format (`/abc`) | **400** | — (`fields` names the parameter) | Malformed input. Applies to the existing endpoints too; before, these 400s had an empty body. |
 | Table or booking request does not exist | **404** | — | Unknown resource. Matches the existing endpoints. |
 | Party larger than the table's `seats` | **422** | `PARTY_TOO_LARGE` | Every field is valid, but the request is impossible for this table. Retrying will never succeed, and it isn't a clash with another booking, so 409 is wrong. |
 | Date and time already in the past | **422** | `BOOKING_IN_PAST` | Same reasoning: well-formed, but impossible. |
@@ -161,12 +163,14 @@ When a table is taken, the 409 body also says what *is* free. Example: table 3 i
 ## 10. Where the logic lives
 
 - `BookingRequestController` (new, thin): reads the header and body and maps the result to 201 or 200 with headers.
+- `BookingRequestService` (new): the Idempotency-Key, replay, the past-date and opening-hours checks, the 24-hour key expiry and its hourly cleanup.
 - `ReservationController` (existing): gains one method, `GET /{id}/history`. Its existing methods are unchanged.
-- `GlobalExceptionHandler` (existing): gains handlers for 409 and 422, and for the missing header (400). Its existing 400 and 404 handlers keep their output.
-- `BookingRequestController` and `BookingRequestService` (new): the Idempotency-Key, replay, the past-date and opening-hours checks, the 24-hour key expiry and its hourly cleanup.
+- `GlobalExceptionHandler` (existing): gains handlers for 409 and 422, for the missing key (400), and for input that cannot be read (400). Its existing 400 and 404 handlers keep their output.
 - `BookingService` (new): every reservation write (create, update, cancel) with the table, seat and overlap checks and the history events.
 - `ReservationWriteLock` (new): the one lock both services take. It is reentrant, so a booking request can hold it while it calls `BookingService`, which takes it again.
 - `ReservationHistoryService` (new): records and reads history events.
+- `TableAvailability` (new): the overlap check, shared by booking and by the alternatives so the two can never disagree.
+- `AlternativesFinder` (new): the free times and tables offered on a 409 (§8).
 - `ReservationService` (existing): keeps its reads and passes its three writes to `BookingService`.
 - Repositories: `ReservationRepository`, `DiningTableRepository`, plus new `BookingRequestRepository`, `IdempotencyRepository` and `ReservationHistoryRepository`.
 
@@ -189,9 +193,9 @@ The existing `ReservationApiTest` and `TableApiTest` must pass unchanged.
 | Area | Tests |
 | --- | --- |
 | Happy path | 201 with `Location` and body. `GET /api/booking-requests/{id}` returns the same body. The reservation appears at `GET /api/reservations/{id}`. |
-| Errors | 400 missing key. 400 with `fields` for invalid input. 404 unknown table. 404 unknown booking request. 422 party too large. 422 time in the past. 422 key reused with a different body. 409 with the alternatives from §8. |
+| Errors | 400 missing or blank key. 400 with `fields` for invalid input and for values that cannot be read. 400 for a body that is not JSON. 404 unknown table. 404 unknown booking request. 422 party too large. 422 time in the past. 422 key reused with a different body. 409 with the alternatives from §8. |
 | Retry | Same key twice → 200, same id, `Location` and `Idempotency-Replayed: true`, reservation count unchanged. Retry after a cancel → 200 `CANCELLED`, nothing recreated. Retry after a PUT → shows the new values. A refused request, then the corrected request with the same key → 201. Key older than 24 hours (moved `Clock`) → treated as new. |
-| Concurrency | Two threads with the same key → one 201, one 200, one reservation. Two threads with different keys for one slot → one 201, one 409. |
+| Concurrency | 8 requests at once with the same key → one 201, seven 200, one reservation. 8 requests at once with different keys for one slot → one 201, seven 409. Each runs 50 rounds, because a single race can pass by luck. |
 | 2-hour edges | The seeded 19:00 booking on table 2: 17:00 and 21:00 → 201; 17:01, 19:00 and 20:59 → 409. Tested on the old endpoint, which has no opening hours, so 21:00 can be booked; both endpoints use the same overlap check. |
 | Opening hours | 12:00 → 201, 11:30 → 422. 20:00 (last sitting) → 201, 20:30 → 422. No alternative outside hours. |
 | Old endpoints | Old POST onto a taken slot → 409. Old POST with a party too large → 422. PUT onto a taken slot → 409. PUT onto a table too small → 422. PUT within the booking's own slot → 200. PUT on a cancelled id → 404. DELETE then GET → 404, while history still shows `CANCELLED`. |
@@ -200,4 +204,4 @@ The existing `ReservationApiTest` and `TableApiTest` must pass unchanged.
 
 The new tests fix the `Clock` to a known date, so their booking dates never drift into the past and start failing.
 
-What is not covered will be listed honestly once the tests are written.
+What the tests cover, and what they do not, is in [docs/TESTING.md](docs/TESTING.md).
