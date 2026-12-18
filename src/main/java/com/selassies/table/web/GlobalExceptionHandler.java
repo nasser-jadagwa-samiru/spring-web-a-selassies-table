@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import com.selassies.table.exception.BookingRefusedException;
 import com.selassies.table.exception.BookingRuleViolationException;
 import com.selassies.table.exception.ErrorCode;
+import com.selassies.table.exception.IdempotencyKeyMissingException;
 import com.selassies.table.exception.NotFoundException;
 import com.selassies.table.exception.TableTakenException;
 import org.springframework.http.HttpStatus;
@@ -34,6 +35,11 @@ public class GlobalExceptionHandler {
         Map<String, String> fields = new LinkedHashMap<>();
         ex.getBindingResult().getFieldErrors().forEach(f -> fields.put(f.getField(), f.getDefaultMessage()));
         return build(HttpStatus.BAD_REQUEST, "Invalid request", fields);
+    }
+
+    @ExceptionHandler(IdempotencyKeyMissingException.class)
+    public ResponseEntity<ApiError> keyMissing(IdempotencyKeyMissingException ex) {
+        return refuse(HttpStatus.BAD_REQUEST, ex);
     }
 
     @ExceptionHandler(TableTakenException.class)

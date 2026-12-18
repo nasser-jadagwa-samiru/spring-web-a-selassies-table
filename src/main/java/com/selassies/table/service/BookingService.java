@@ -14,8 +14,6 @@ import org.springframework.stereotype.Service;
 
 import java.time.Clock;
 import java.time.format.DateTimeFormatter;
-import java.util.concurrent.locks.ReentrantLock;
-import java.util.function.Supplier;
 
 // Every reservation write goes through here, so the booking rules are checked in one place.
 @Service
@@ -28,22 +26,21 @@ public class BookingService {
     private final ReservationHistoryService history;
     private final ReservationRules rules;
     private final Clock clock;
-
-    // One lock for every write: a create, an update and a cancel each change which slots are
-    // free, so the rule check and the save that follows must never interleave with another write.
-    private final ReentrantLock writeLock = new ReentrantLock();
+    private final ReservationWriteLock writeLock;
 
     public BookingService(ReservationRepository reservations, DiningTableRepository tables,
-                          ReservationHistoryService history, ReservationRules rules, Clock clock) {
+                          ReservationHistoryService history, ReservationRules rules, Clock clock,
+                          ReservationWriteLock writeLock) {
         this.reservations = reservations;
         this.tables = tables;
         this.history = history;
         this.rules = rules;
         this.clock = clock;
+        this.writeLock = writeLock;
     }
 
     public Reservation create(Reservation candidate, String via) {
-        return underLock(() -> {
+        return writeLock.run(() -> {
             checkRules(candidate);
             Reservation saved = reservations.save(candidate);
             history.recordCreated(saved, via);
@@ -52,7 +49,7 @@ public class BookingService {
     }
 
     public Reservation update(Reservation changed) {
-        return underLock(() -> {
+        return writeLock.run(() -> {
             Reservation before = findConfirmed(changed.getId());
             checkRules(changed);
             Reservation saved = reservations.save(changed);
@@ -62,21 +59,12 @@ public class BookingService {
     }
 
     public Reservation cancel(Long id) {
-        return underLock(() -> {
+        return writeLock.run(() -> {
             Reservation before = findConfirmed(id);
             Reservation cancelled = reservations.save(before.cancel(clock.instant()));
             history.recordCancelled(before, cancelled);
             return cancelled;
         });
-    }
-
-    private <T> T underLock(Supplier<T> write) {
-        writeLock.lock();
-        try {
-            return write.get();
-        } finally {
-            writeLock.unlock();
-        }
     }
 
     private Reservation findConfirmed(Long id) {
