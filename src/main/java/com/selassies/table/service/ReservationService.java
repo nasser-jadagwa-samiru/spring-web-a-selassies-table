@@ -1,5 +1,6 @@
 package com.selassies.table.service;
 
+import com.selassies.table.dto.ReservationEventResponse;
 import com.selassies.table.dto.ReservationRequest;
 import com.selassies.table.dto.ReservationResponse;
 import com.selassies.table.exception.NotFoundException;
@@ -18,12 +19,14 @@ public class ReservationService {
 
     private final ReservationRepository reservations;
     private final DiningTableRepository tables;
+    private final ReservationHistoryService reservationHistory;
     private final Clock clock;
 
     public ReservationService(ReservationRepository reservations, DiningTableRepository tables,
-                              Clock clock) {
+                              ReservationHistoryService reservationHistory, Clock clock) {
         this.reservations = reservations;
         this.tables = tables;
+        this.reservationHistory = reservationHistory;
         this.clock = clock;
     }
 
@@ -41,19 +44,31 @@ public class ReservationService {
         requireTable(request.tableId());
         Reservation saved = reservations.save(new Reservation(null, request.tableId(), request.date(),
                 request.time(), request.partySize(), request.guestName(), request.phone()));
+        reservationHistory.recordCreated(saved, "POST /api/reservations");
         return toResponse(saved);
     }
 
     public ReservationResponse update(Long id, ReservationRequest request) {
-        findConfirmed(id);
+        Reservation before = findConfirmed(id);
         requireTable(request.tableId());
         Reservation saved = reservations.save(new Reservation(id, request.tableId(), request.date(),
                 request.time(), request.partySize(), request.guestName(), request.phone()));
+        reservationHistory.recordUpdated(before, saved);
         return toResponse(saved);
     }
 
     public void cancel(Long id) {
-        reservations.save(findConfirmed(id).cancel(clock.instant()));
+        Reservation before = findConfirmed(id);
+        Reservation cancelled = reservations.save(before.cancel(clock.instant()));
+        reservationHistory.recordCancelled(before, cancelled);
+    }
+
+    // Unlike the other reads, history includes cancelled reservations: that is its purpose.
+    public List<ReservationEventResponse> history(Long id) {
+        if (reservations.findById(id).isEmpty()) {
+            throw new NotFoundException("Reservation " + id + " not found");
+        }
+        return reservationHistory.findFor(id);
     }
 
     // A cancelled reservation is kept for its history, but these endpoints treat it as gone.

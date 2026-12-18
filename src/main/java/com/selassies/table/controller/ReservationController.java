@@ -1,5 +1,6 @@
 package com.selassies.table.controller;
 
+import com.selassies.table.dto.ReservationEventResponse;
 import com.selassies.table.dto.ReservationRequest;
 import com.selassies.table.dto.ReservationResponse;
 import com.selassies.table.service.ReservationService;
@@ -29,6 +30,11 @@ public class ReservationController {
 
     @GetMapping("/{id}")
     public ReservationResponse get(@PathVariable Long id) { return service.get(id); }
+
+    @GetMapping("/{id}/history")
+    public List<ReservationEventResponse> history(@PathVariable Long id) {
+        return service.history(id);
+    }
 
     @PostMapping
     public ResponseEntity<ReservationResponse> create(@Valid @RequestBody ReservationRequest request) {

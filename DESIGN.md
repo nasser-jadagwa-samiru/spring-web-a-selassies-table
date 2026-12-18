@@ -120,7 +120,7 @@ The 409 and 422 on the old POST and PUT are a deliberate change: refusing a doub
 
 Opening hours and past dates are **not** added to the old endpoints. The existing tests book fixed dates (24 December 2026), so a past-date check would make them fail once that date passes.
 
-**History.** Every create, update and cancel, through either endpoint, appends an event. `GET /api/reservations/{id}/history` returns them oldest first. It works for cancelled reservations and returns 404 only for an id that never existed.
+**History.** Every create, update and cancel, through either endpoint, appends an event. `GET /api/reservations/{id}/history` returns them oldest first. It works for cancelled reservations and returns 404 only for an id that never existed. The two reservations seeded at startup start with an empty history, because no request created them.
 ```json
 [ { "action": "CREATED",   "at": "2026-12-20T14:03:11Z", "via": "POST /api/booking-requests",
     "before": null,
