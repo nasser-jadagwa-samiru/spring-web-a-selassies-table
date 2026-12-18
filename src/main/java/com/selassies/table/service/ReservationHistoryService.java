@@ -25,18 +25,18 @@ public class ReservationHistoryService {
     }
 
     public void recordCreated(Reservation created, String via) {
-        history.append(new ReservationEvent(created.getId(), ReservationAction.CREATED, clock.instant(), via,
-                null, created));
+        history.append(new ReservationEvent(created.getId(), ReservationAction.CREATED,
+                clock.instant(), via, null, created));
     }
 
     public void recordUpdated(Reservation before, Reservation after) {
-        history.append(new ReservationEvent(after.getId(), ReservationAction.UPDATED, clock.instant(),
-                "PUT " + RESERVATION_PATH + after.getId(), before, after));
+        history.append(new ReservationEvent(after.getId(), ReservationAction.UPDATED,
+                clock.instant(), "PUT " + RESERVATION_PATH + after.getId(), before, after));
     }
 
     public void recordCancelled(Reservation before, Reservation after) {
-        history.append(new ReservationEvent(after.getId(), ReservationAction.CANCELLED, clock.instant(),
-                "DELETE " + RESERVATION_PATH + after.getId(), before, after));
+        history.append(new ReservationEvent(after.getId(), ReservationAction.CANCELLED,
+                clock.instant(), "DELETE " + RESERVATION_PATH + after.getId(), before, after));
     }
 
     public List<ReservationEventResponse> findFor(Long reservationId) {

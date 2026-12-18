@@ -52,7 +52,8 @@ class ReservationHistoryApiTest {
 
     @Test
     void recordsACreatedReservation() throws Exception {
-        mockMvc.perform(post("/api/reservations").contentType(MediaType.APPLICATION_JSON).content(BODY));
+        mockMvc.perform(post("/api/reservations")
+                .contentType(MediaType.APPLICATION_JSON).content(BODY));
 
         mockMvc.perform(get("/api/reservations/3/history"))
                 .andExpect(status().isOk())
@@ -67,7 +68,8 @@ class ReservationHistoryApiTest {
 
     @Test
     void recordsAnUpdateWithTheValuesBeforeAndAfter() throws Exception {
-        mockMvc.perform(put("/api/reservations/2").contentType(MediaType.APPLICATION_JSON).content(BODY));
+        mockMvc.perform(put("/api/reservations/2")
+                .contentType(MediaType.APPLICATION_JSON).content(BODY));
 
         mockMvc.perform(get("/api/reservations/2/history"))
                 .andExpect(jsonPath("$.length()").value(1))
@@ -94,13 +96,15 @@ class ReservationHistoryApiTest {
 
     @Test
     void listsEventsOldestFirst() throws Exception {
-        mockMvc.perform(post("/api/reservations").contentType(MediaType.APPLICATION_JSON).content(BODY));
+        mockMvc.perform(post("/api/reservations")
+                .contentType(MediaType.APPLICATION_JSON).content(BODY));
         mockMvc.perform(put("/api/reservations/3").contentType(MediaType.APPLICATION_JSON)
                 .content(BODY.replace("19:30", "18:00")));
         mockMvc.perform(delete("/api/reservations/3"));
 
         mockMvc.perform(get("/api/reservations/3/history"))
-                .andExpect(jsonPath("$[*].action").value(contains("CREATED", "UPDATED", "CANCELLED")));
+                .andExpect(jsonPath("$[*].action")
+                        .value(contains("CREATED", "UPDATED", "CANCELLED")));
     }
 
     @Test
