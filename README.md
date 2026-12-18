@@ -7,7 +7,7 @@ The **Spring Web Fundamentals** applied lab. The starter was a working, layered 
 - **`POST /api/booking-requests`:** reserve a table with an `Idempotency-Key` header. A retried request returns the original booking (200) instead of creating a second one.
 - **Clear refusals:** 409 when the table is taken, 422 when the request can never succeed (party too large, a time in the past, outside opening hours), 400 for malformed input, all in one error shape with the bad field named.
 - **History is never lost:** cancelling keeps the record as `CANCELLED`, and every create, update and cancel is recorded at `GET /api/reservations/{id}/history`.
-- **The old endpoints can no longer double-book**, and their request and response bodies are unchanged.
+- **The old endpoints can no longer double-book**, and their request and response bodies are unchanged. The old `POST` also accepts an optional `Idempotency-Key` and is retry-safe when sent one.
 - **Tables cannot be deleted or shrunk out from under upcoming bookings** (409).
 - **Improvement beyond the brief:** a 409 suggests free times at the same table and other free tables at the same time.
 
@@ -17,7 +17,7 @@ The **Spring Web Fundamentals** applied lab. The starter was a working, layered 
 | --- | --- |
 | [DESIGN.md](DESIGN.md) | The API design note: resource model, URIs, status codes, and exactly what happens when the same request arrives twice. |
 | [docs/RATIONALE.md](docs/RATIONALE.md) | Why this retry-safety mechanism and these status codes, and how the design takes on the coming waitlist. |
-| [docs/TESTING.md](docs/TESTING.md) | What the 112 tests cover, and what they do not. |
+| [docs/TESTING.md](docs/TESTING.md) | What the 123 tests cover, and what they do not. |
 | [docs/openapi.json](docs/openapi.json) | The OpenAPI spec, error shapes included. A test keeps it identical to what the code generates. |
 
 ## Running it
@@ -26,7 +26,7 @@ Needs JDK 21 and Maven.
 
 ```bash
 mvn spring-boot:run      # starts the API on http://localhost:8080
-mvn test                 # runs all 112 tests
+mvn test                 # runs all 123 tests
 ```
 
 While it runs, the API description is at `http://localhost:8080/swagger-ui.html` and the raw spec at `http://localhost:8080/v3/api-docs`.
@@ -56,6 +56,6 @@ curl -i -X POST http://localhost:8080/api/booking-requests \
 | DELETE | `/api/tables/{id}` | Remove a table (refused while it has upcoming bookings) |
 | GET | `/api/reservations` | List reservations (optional `?date=YYYY-MM-DD`) |
 | GET | `/api/reservations/{id}` | Fetch one reservation |
-| POST | `/api/reservations` | Make a reservation (now refuses a clash or an oversized party) |
+| POST | `/api/reservations` | Make a reservation (now refuses a clash or an oversized party; retry-safe with an optional `Idempotency-Key`) |
 | PUT | `/api/reservations/{id}` | Change a reservation (same rules) |
 | DELETE | `/api/reservations/{id}` | Cancel a reservation (the record is kept for its history) |

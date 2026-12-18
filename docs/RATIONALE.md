@@ -16,6 +16,7 @@ The problem is a diner's app that times out and sends the same booking again. Fo
 Details that make it hold up:
 
 - **The key is required** on the new endpoint (400 without it). An optional key would leave the unsafe path open on the endpoint built to close it.
+- **The key is optional on the old `POST /api/reservations`.** Requiring it there would break every client that sends none. A client that sends one gets the same protection through the same key store and lock, and keys are shared, so one key means one booking whichever endpoint it reaches.
 - **The key lookup and the create run under one lock** that every reservation write shares. Without it, two copies of a request arriving together could both see the key as new. A test shows exactly that failure when the lock is removed: the second copy got 409 for the diner's own booking.
 - **Only a successful booking stores its key.** A refused request leaves no trace, so the app can correct it and resend with the same key.
 - **A retry returns the booking as it is now**, not a copy of the first answer. If it was cancelled or moved since, the app should show that, and a replay only reads, so it can never bring a cancelled booking back.
@@ -29,6 +30,7 @@ Details that make it hold up:
 | **200** + `Idempotency-Replayed: true` | A retry | Nothing new was created, so 201 would be wrong. The header lets the app tell a replay from a first success if it cares. |
 | **400** | Missing key, invalid or unreadable fields, body not JSON | The request is badly written. Fixing *how* it is written can make it succeed. |
 | **404** | Unknown table, reservation or booking request | The thing named does not exist. Matches what the existing endpoints already return. |
+| **410** | Old `POST` only: a retry whose reservation was cancelled since | The new endpoint can answer 200 with `"status": "CANCELLED"`, but the old response has no `status` field, so a 200 there would look like a live booking. 410 says the booking existed and is gone, and nothing is recreated. |
 | **409** | The table is booked for an overlapping sitting | The request is fine, but it clashes with the *current state* of the bookings. It might succeed at another time or table, which is why the body suggests some. |
 | **422** | Party too large, a time in the past, outside opening hours, a key reused for a different body | Well-formed, but it can **never** succeed as asked. Retrying unchanged will always fail, and it is not a clash with another booking, so 409 would mislead. |
 
@@ -41,6 +43,7 @@ The rule: **400** means "fix how you wrote it", **422** means "understood, but i
 - Deleting a table, or lowering its seats, is refused (409) while upcoming bookings need it. Before, the bookings were silently stranded on a table that no longer existed.
 - `DELETE` still returns 204 and the reservation still disappears from `GET`, but the record is kept as `CANCELLED`. That is how "history is never lost" is met without changing what the booking app sees.
 - Opening hours and past dates are **not** added to the old endpoints, because their existing tests use fixed dates and would start failing after them.
+- The old `POST` accepts an optional `Idempotency-Key`. Without the header it behaves exactly as before; the 410 and the replay 200 can only reach a client that sends one.
 
 ## How the waitlist fits in without a rewrite
 
@@ -60,7 +63,14 @@ The suggestions use **the same overlap check** as booking itself, so a suggested
 
 ## Trade-offs accepted
 
-- **One lock for all writes.** Simple and provably correct for one restaurant on one server, at the cost of throughput under heavy load. With several servers or a database, a unique constraint or a transaction would replace it.
-- **In-memory storage**, inherited from the starter. History survives only while the app runs.
+Left as the starter has them, because the brief asks to extend it, not rebuild it:
+
+- **In-memory storage.** All data, history and keys included, is lost on restart. A database is the next step.
+- **One server.** The write lock lives in one JVM; with several servers a transaction or a unique constraint would replace it.
 - **No authentication.** Booking requests and history include names and phone numbers, so production would need access control.
-- **The old `POST` still is not retry-safe.** It no longer double-books, but a retry of a request that succeeded gets 409. The fix is to move the booking app to the new endpoint, not to change the contract it depends on.
+
+Chosen on purpose:
+
+- **One lock for all writes.** Simple and correct for one restaurant on one server, at the cost of throughput under heavy load.
+- **The key stays optional on the old `POST`.** A client that sends none still gets 409 when it retries a booking that succeeded. It no longer double-books, and the fix is in the client's hands: send a key, or move to the new endpoint.
+- **Keys last 24 hours.** A retry after that is treated as a new request.

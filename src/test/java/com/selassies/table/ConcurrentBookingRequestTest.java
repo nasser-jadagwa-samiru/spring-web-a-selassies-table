@@ -30,6 +30,8 @@ class ConcurrentBookingRequestTest {
     private static final int ROUNDS = 50;
     private static final int REQUESTS_PER_ROUND = 8;
     private static final LocalDate FIRST_DAY = LocalDate.of(2027, 6, 1);
+    private static final String BOOKING_REQUESTS = "/api/booking-requests";
+    private static final String RESERVATIONS = "/api/reservations";
 
     @Autowired
     private MockMvc mockMvc;
@@ -39,7 +41,22 @@ class ConcurrentBookingRequestTest {
         List<String> unexpectedRounds = new ArrayList<>();
         for (int round = 0; round < ROUNDS; round++) {
             String key = "same-key-" + round;
-            List<Integer> statuses = race(FIRST_DAY.plusDays(round), attempt -> key);
+            LocalDate day = FIRST_DAY.plusDays(round);
+            List<Integer> statuses = race(BOOKING_REQUESTS, day, attempt -> key);
+            if (count(statuses, 201) != 1 || count(statuses, 200) != REQUESTS_PER_ROUND - 1) {
+                unexpectedRounds.add("round " + round + ": " + statuses);
+            }
+        }
+        assertEquals(List.of(), unexpectedRounds);
+    }
+
+    @Test
+    void createsOneReservationWhenTheSameKeyReachesTheOldEndpointAtOnce() throws Exception {
+        List<String> unexpectedRounds = new ArrayList<>();
+        for (int round = 0; round < ROUNDS; round++) {
+            String key = "old-endpoint-key-" + round;
+            LocalDate day = FIRST_DAY.plusDays(round);
+            List<Integer> statuses = race(RESERVATIONS, day, attempt -> key);
             if (count(statuses, 201) != 1 || count(statuses, 200) != REQUESTS_PER_ROUND - 1) {
                 unexpectedRounds.add("round " + round + ": " + statuses);
             }
@@ -53,7 +70,7 @@ class ConcurrentBookingRequestTest {
         for (int round = 0; round < ROUNDS; round++) {
             String keyPrefix = "diner-" + round + "-";
             LocalDate day = FIRST_DAY.plusDays(round);
-            List<Integer> statuses = race(day, attempt -> keyPrefix + attempt);
+            List<Integer> statuses = race(BOOKING_REQUESTS, day, attempt -> keyPrefix + attempt);
             if (count(statuses, 201) != 1 || count(statuses, 409) != REQUESTS_PER_ROUND - 1) {
                 unexpectedRounds.add("round " + round + ": " + statuses);
             }
@@ -61,7 +78,8 @@ class ConcurrentBookingRequestTest {
         assertEquals(List.of(), unexpectedRounds);
     }
 
-    private List<Integer> race(LocalDate day, IntFunction<String> keyForAttempt) throws Exception {
+    private List<Integer> race(String path, LocalDate day, IntFunction<String> keyForAttempt)
+            throws Exception {
         String body = new TestBooking(3, day.toString(), "19:00", 2).json();
         CountDownLatch startingGun = new CountDownLatch(1);
         List<Future<Integer>> attempts = new ArrayList<>();
@@ -70,7 +88,7 @@ class ConcurrentBookingRequestTest {
                 String key = keyForAttempt.apply(attempt);
                 attempts.add(executor.submit(() -> {
                     startingGun.await();
-                    return mockMvc.perform(post("/api/booking-requests")
+                    return mockMvc.perform(post(path)
                                     .header("Idempotency-Key", key)
                                     .contentType(MediaType.APPLICATION_JSON).content(body))
                             .andReturn().getResponse().getStatus();

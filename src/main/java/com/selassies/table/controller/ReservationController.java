@@ -3,9 +3,11 @@ package com.selassies.table.controller;
 import com.selassies.table.dto.ReservationEventResponse;
 import com.selassies.table.dto.ReservationRequest;
 import com.selassies.table.dto.ReservationResponse;
+import com.selassies.table.dto.ReservationResult;
 import com.selassies.table.service.ReservationService;
 import com.selassies.table.web.GlobalExceptionHandler.ApiError;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.headers.Header;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -75,10 +77,20 @@ public class ReservationController {
     }
 
     @PostMapping
-    @Operation(summary = "Make a reservation (not retry-safe: use booking requests for that)")
+    @Operation(summary = "Make a reservation; retry-safe only when sent an Idempotency-Key",
+            description = "Without the header this works as it always has, and a retry after a "
+                    + "lost response gets 409 for the diner's own booking. With it, a retry "
+                    + "gets the same reservation back. Keys are shared with booking requests.")
     @ApiResponse(responseCode = "201", description = "Reservation created",
             headers = @Header(name = "Location", schema = @Schema(type = "string")))
-    @ApiResponse(responseCode = "400", description = BAD_BODY,
+    @ApiResponse(responseCode = "200",
+            description = "A retry with the same key and body: nothing new was created",
+            headers = {
+                    @Header(name = "Location", schema = @Schema(type = "string")),
+                    @Header(name = "Idempotency-Replayed", description = "Always true on a retry",
+                            schema = @Schema(type = "string"))})
+    @ApiResponse(responseCode = "400",
+            description = BAD_BODY + "; or IDEMPOTENCY_KEY_MISSING for a blank key",
             content = @Content(mediaType = "application/json",
                     schema = @Schema(implementation = ApiError.class)))
     @ApiResponse(responseCode = "404", description = "No table with that id",
@@ -87,14 +99,29 @@ public class ReservationController {
     @ApiResponse(responseCode = "409", description = "TABLE_TAKEN, with alternatives",
             content = @Content(mediaType = "application/json",
                     schema = @Schema(implementation = ApiError.class)))
-    @ApiResponse(responseCode = "422", description = "PARTY_TOO_LARGE",
+    @ApiResponse(responseCode = "410",
+            description = "RESERVATION_CANCELLED: the key's reservation was cancelled since",
             content = @Content(mediaType = "application/json",
                     schema = @Schema(implementation = ApiError.class)))
-    public ResponseEntity<ReservationResponse> create(@Valid @RequestBody ReservationRequest request) {
-        ReservationResponse created = service.create(request);
-        URI location = ServletUriComponentsBuilder.fromCurrentRequest()
-                .path("/{id}").buildAndExpand(created.id()).toUri();
-        return ResponseEntity.created(location).body(created);
+    @ApiResponse(responseCode = "422",
+            description = "PARTY_TOO_LARGE, or IDEMPOTENCY_KEY_REUSED for a different body",
+            content = @Content(mediaType = "application/json",
+                    schema = @Schema(implementation = ApiError.class)))
+    public ResponseEntity<ReservationResponse> create(
+            @Parameter(description = "Optional. A unique value per booking, reused on retries. "
+                    + "Sent blank, it is refused with 400 IDEMPOTENCY_KEY_MISSING.")
+            @RequestHeader(name = "Idempotency-Key", required = false) String idempotencyKey,
+            @Valid @RequestBody ReservationRequest request) {
+        if (idempotencyKey == null) {
+            return created(service.create(request));
+        }
+        ReservationResult result = service.createOnce(idempotencyKey, request);
+        if (!result.replayed()) {
+            return created(result.reservation());
+        }
+        return ResponseEntity.ok().location(locationOf(result.reservation()))
+                .header("Idempotency-Replayed", "true")
+                .body(result.reservation());
     }
 
     @PutMapping("/{id}")
@@ -132,5 +159,15 @@ public class ReservationController {
     public ResponseEntity<Void> delete(@PathVariable Long id) {
         service.cancel(id);
         return ResponseEntity.noContent().build();
+    }
+
+    private static ResponseEntity<ReservationResponse> created(ReservationResponse reservation) {
+        return ResponseEntity.created(locationOf(reservation)).body(reservation);
+    }
+
+    // Built from the collection path, so a replay points to the same place as the original 201.
+    private static URI locationOf(ReservationResponse reservation) {
+        return ServletUriComponentsBuilder.fromCurrentRequest()
+                .path("/{id}").buildAndExpand(reservation.id()).toUri();
     }
 }

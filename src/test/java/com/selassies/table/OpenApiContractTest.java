@@ -48,7 +48,8 @@ class OpenApiContractTest {
                         List.of("200", "201", "400", "404", "409", "422")),
                 arguments("/api/booking-requests/{id}", "get", List.of("200", "400", "404")),
                 arguments("/api/reservations", "get", List.of("200", "400")),
-                arguments("/api/reservations", "post", List.of("201", "400", "404", "409", "422")),
+                arguments("/api/reservations", "post",
+                        List.of("200", "201", "400", "404", "409", "410", "422")),
                 arguments("/api/reservations/{id}", "get", List.of("200", "400", "404")),
                 arguments("/api/reservations/{id}", "put",
                         List.of("200", "400", "404", "409", "422")),
@@ -76,6 +77,14 @@ class OpenApiContractTest {
                 BOOKING_REQUESTS + ".parameters[?(@.name == 'Idempotency-Key')].required");
 
         assertEquals(List.of(true), required);
+    }
+
+    @Test
+    void marksTheIdempotencyKeyAsOptionalOnTheOldEndpoint() {
+        List<Boolean> required = JsonPath.read(spec, "$.paths['/api/reservations'].post"
+                + ".parameters[?(@.name == 'Idempotency-Key')].required");
+
+        assertEquals(List.of(false), required);
     }
 
     @Test

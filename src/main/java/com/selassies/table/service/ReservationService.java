@@ -1,10 +1,15 @@
 package com.selassies.table.service;
 
+import com.selassies.table.dto.BookingRequestResponse;
+import com.selassies.table.dto.BookingRequestResult;
 import com.selassies.table.dto.ReservationEventResponse;
 import com.selassies.table.dto.ReservationRequest;
 import com.selassies.table.dto.ReservationResponse;
+import com.selassies.table.dto.ReservationResult;
 import com.selassies.table.exception.NotFoundException;
+import com.selassies.table.exception.ReservationCancelledException;
 import com.selassies.table.model.Reservation;
+import com.selassies.table.model.ReservationStatus;
 import com.selassies.table.repository.ReservationRepository;
 import org.springframework.stereotype.Service;
 
@@ -20,12 +25,15 @@ public class ReservationService {
     private final ReservationRepository reservations;
     private final BookingService booking;
     private final ReservationHistoryService reservationHistory;
+    private final BookingRequestService bookingRequests;
 
     public ReservationService(ReservationRepository reservations, BookingService booking,
-                              ReservationHistoryService reservationHistory) {
+                              ReservationHistoryService reservationHistory,
+                              BookingRequestService bookingRequests) {
         this.reservations = reservations;
         this.booking = booking;
         this.reservationHistory = reservationHistory;
+        this.bookingRequests = bookingRequests;
     }
 
     public List<ReservationResponse> list(LocalDate date) {
@@ -47,6 +55,18 @@ public class ReservationService {
         return toResponse(booking.create(toReservation(null, request), "POST /api/reservations"));
     }
 
+    // With an Idempotency-Key the old endpoint becomes retry-safe through the same key store as
+    // booking requests. Its response cannot say "cancelled", so a late retry of a cancelled
+    // reservation is refused instead of being shown as a live booking.
+    public ReservationResult createOnce(String idempotencyKey, ReservationRequest request) {
+        BookingRequestResult result = bookingRequests.submitToReservations(idempotencyKey, request);
+        BookingRequestResponse made = result.booking();
+        if (made.status() == ReservationStatus.CANCELLED) {
+            throw new ReservationCancelledException(made.reservationId());
+        }
+        return new ReservationResult(toResponse(made), result.replayed());
+    }
+
     public ReservationResponse update(Long id, ReservationRequest request) {
         return toResponse(booking.update(toReservation(id, request)));
     }
@@ -66,6 +86,11 @@ public class ReservationService {
     private static Reservation toReservation(Long id, ReservationRequest request) {
         return new Reservation(id, request.tableId(), request.date(), request.time(),
                 request.partySize(), request.guestName(), request.phone());
+    }
+
+    private static ReservationResponse toResponse(BookingRequestResponse made) {
+        return new ReservationResponse(made.reservationId(), made.tableId(), made.date(),
+                made.time(), made.partySize(), made.guestName(), made.phone());
     }
 
     static ReservationResponse toResponse(Reservation r) {

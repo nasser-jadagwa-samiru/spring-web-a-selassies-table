@@ -20,13 +20,24 @@ import org.springframework.stereotype.Service;
 
 import java.time.Clock;
 import java.time.LocalDateTime;
+import java.util.function.Consumer;
 
 // The retry-safe way to reserve a table. The key lookup and the create run under the same write
 // lock as every other reservation write, so a key is never seen as new by two requests at once.
+// The old POST /api/reservations uses the same path when it is sent a key, so keys are shared
+// and one key means one booking whichever endpoint it reaches.
 @Service
 public class BookingRequestService {
 
-    private static final String VIA = "POST /api/booking-requests";
+    // Where a booking came from (for its history) and the checks that endpoint adds to the
+    // shared booking rules. The old endpoint adds none, so its existing clients keep working.
+    private record Channel(String via, Consumer<RequestedBooking> extraChecks) {
+    }
+
+    private final Channel bookingRequestsChannel =
+            new Channel("POST /api/booking-requests", this::requireBookableTime);
+    private final Channel reservationsChannel =
+            new Channel("POST /api/reservations", requested -> { });
 
     private final BookingService booking;
     private final BookingRequestRepository bookingRequests;
@@ -50,14 +61,20 @@ public class BookingRequestService {
     }
 
     public BookingRequestResult submit(String idempotencyKey, ReservationRequest request) {
-        if (idempotencyKey == null || idempotencyKey.isBlank()) {
-            throw new IdempotencyKeyMissingException();
-        }
-        RequestedBooking requested = toRequestedBooking(request);
-        return writeLock.run(() -> idempotencyKeys.findByKey(idempotencyKey)
+        return submitThrough(bookingRequestsChannel, new KeyedBooking(idempotencyKey, request));
+    }
+
+    // For the old endpoint: retry-safe like submit, but with that endpoint's rules.
+    public BookingRequestResult submitToReservations(String idempotencyKey,
+                                                     ReservationRequest request) {
+        return submitThrough(reservationsChannel, new KeyedBooking(idempotencyKey, request));
+    }
+
+    private BookingRequestResult submitThrough(Channel channel, KeyedBooking keyed) {
+        return writeLock.run(() -> idempotencyKeys.findByKey(keyed.key())
                 .filter(seen -> !seen.isExpiredAt(clock.instant(), rules.idempotencyKeyLifetime()))
-                .map(seen -> replay(seen, requested))
-                .orElseGet(() -> create(idempotencyKey, requested)));
+                .map(seen -> replay(seen, keyed.requested()))
+                .orElseGet(() -> create(channel, keyed)));
     }
 
     public BookingRequestResponse get(Long id) {
@@ -84,15 +101,20 @@ public class BookingRequestService {
 
     // The key is saved only after the booking succeeds, so a refused request leaves no trace and
     // the client can correct it and send it again with the same key.
-    private BookingRequestResult create(String idempotencyKey, RequestedBooking requested) {
-        requireFuture(requested);
-        requireOpeningHours(requested);
-        Reservation reservation = booking.create(requested.toReservation(), VIA);
+    private BookingRequestResult create(Channel channel, KeyedBooking keyed) {
+        RequestedBooking requested = keyed.requested();
+        channel.extraChecks().accept(requested);
+        Reservation reservation = booking.create(requested.toReservation(), channel.via());
         BookingRequest saved = bookingRequests.save(
                 new BookingRequest(null, reservation.getId(), clock.instant()));
         idempotencyKeys.save(
-                new IdempotencyRecord(idempotencyKey, requested, saved.id(), clock.instant()));
+                new IdempotencyRecord(keyed.key(), requested, saved.id(), clock.instant()));
         return new BookingRequestResult(toResponse(saved), false);
+    }
+
+    private void requireBookableTime(RequestedBooking requested) {
+        requireFuture(requested);
+        requireOpeningHours(requested);
     }
 
     // The clock is UTC, which is also the restaurant's local time (Accra).
@@ -123,8 +145,19 @@ public class BookingRequestService {
                 reservation.getPartySize(), reservation.getGuestName(), reservation.getPhone());
     }
 
-    private static RequestedBooking toRequestedBooking(ReservationRequest request) {
-        return new RequestedBooking(request.tableId(), request.date(), request.time(),
-                request.partySize(), request.guestName(), request.phone());
+    // The key is checked here, before the lock, so a request without one never waits for it.
+    private record KeyedBooking(String key, RequestedBooking requested) {
+
+        KeyedBooking(String key, ReservationRequest request) {
+            this(requireKey(key), new RequestedBooking(request.tableId(), request.date(),
+                    request.time(), request.partySize(), request.guestName(), request.phone()));
+        }
+
+        private static String requireKey(String key) {
+            if (key == null || key.isBlank()) {
+                throw new IdempotencyKeyMissingException();
+            }
+            return key;
+        }
     }
 }

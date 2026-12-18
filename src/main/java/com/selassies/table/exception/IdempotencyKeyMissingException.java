@@ -3,7 +3,7 @@ package com.selassies.table.exception;
 public class IdempotencyKeyMissingException extends BookingRefusedException {
 
     public IdempotencyKeyMissingException() {
-        super(ErrorCode.IDEMPOTENCY_KEY_MISSING, "The Idempotency-Key header is required, "
-                + "so a retried request is never booked twice");
+        super(ErrorCode.IDEMPOTENCY_KEY_MISSING, "The Idempotency-Key header is missing or "
+                + "blank; it is what stops a retried request being booked twice");
     }
 }

@@ -219,7 +219,17 @@
         "tags" : [ "Reservations" ]
       },
       "post" : {
+        "description" : "Without the header this works as it always has, and a retry after a lost response gets 409 for the diner's own booking. With it, a retry gets the same reservation back. Keys are shared with booking requests.",
         "operationId" : "create_1",
+        "parameters" : [ {
+          "description" : "Optional. A unique value per booking, reused on retries. Sent blank, it is refused with 400 IDEMPOTENCY_KEY_MISSING.",
+          "in" : "header",
+          "name" : "Idempotency-Key",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
         "requestBody" : {
           "content" : {
             "application/json" : {
@@ -231,6 +241,31 @@
           "required" : true
         },
         "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ReservationResponse"
+                }
+              }
+            },
+            "description" : "A retry with the same key and body: nothing new was created",
+            "headers" : {
+              "Idempotency-Replayed" : {
+                "description" : "Always true on a retry",
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              },
+              "Location" : {
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              }
+            }
+          },
           "201" : {
             "content" : {
               "application/json" : {
@@ -257,7 +292,7 @@
                 }
               }
             },
-            "description" : "Invalid or unreadable fields, named in fields; or a body that is not JSON"
+            "description" : "Invalid or unreadable fields, named in fields; or a body that is not JSON; or IDEMPOTENCY_KEY_MISSING for a blank key"
           },
           "404" : {
             "content" : {
@@ -279,6 +314,16 @@
             },
             "description" : "TABLE_TAKEN, with alternatives"
           },
+          "410" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description" : "RESERVATION_CANCELLED: the key's reservation was cancelled since"
+          },
           "422" : {
             "content" : {
               "application/json" : {
@@ -287,10 +332,10 @@
                 }
               }
             },
-            "description" : "PARTY_TOO_LARGE"
+            "description" : "PARTY_TOO_LARGE, or IDEMPOTENCY_KEY_REUSED for a different body"
           }
         },
-        "summary" : "Make a reservation (not retry-safe: use booking requests for that)",
+        "summary" : "Make a reservation; retry-safe only when sent an Idempotency-Key",
         "tags" : [ "Reservations" ]
       }
     },
@@ -769,7 +814,7 @@
           },
           "code" : {
             "type" : "string",
-            "enum" : [ "IDEMPOTENCY_KEY_MISSING", "IDEMPOTENCY_KEY_REUSED", "TABLE_TAKEN", "PARTY_TOO_LARGE", "BOOKING_IN_PAST", "OUTSIDE_OPENING_HOURS", "TABLE_HAS_BOOKINGS", "SEATS_BELOW_BOOKED_PARTY" ]
+            "enum" : [ "IDEMPOTENCY_KEY_MISSING", "IDEMPOTENCY_KEY_REUSED", "TABLE_TAKEN", "PARTY_TOO_LARGE", "BOOKING_IN_PAST", "OUTSIDE_OPENING_HOURS", "TABLE_HAS_BOOKINGS", "SEATS_BELOW_BOOKED_PARTY", "RESERVATION_CANCELLED" ]
           },
           "error" : {
             "type" : "string"
