@@ -4,7 +4,7 @@
 mvn test
 ```
 
-106 tests in 13 classes, all passing. They run against the real Spring context through MockMvc, so each test covers the controller, service, repository and error handler together. The two starter classes, `ReservationApiTest` and `TableApiTest`, are unchanged and still pass.
+112 tests in 14 classes, all passing. They run against the real Spring context through MockMvc, so each test covers the controller, service, repository and error handler together. The two starter classes, `ReservationApiTest` and `TableApiTest`, are unchanged and still pass.
 
 ## What is covered
 
@@ -18,6 +18,7 @@ mvn test
 | `ConcurrentReservationTest` | 1 | The same race on the old `POST /api/reservations`: 100 rounds of 8 threads leave exactly one booking per slot. |
 | `ReservationRulesApiTest` | 14 | The overlap rule at the minute: 17:01, 19:00 and 20:59 clash with a 19:00 sitting; 17:00 and 21:00 do not. A refused booking is not stored. A sitting past midnight, a freed slot after a cancel, seats, and `PUT` onto a taken slot, within its own sitting, and onto a table too small. Existing 400 and 404 bodies gain no `code`. |
 | `ReservationCancellationTest` | 5 | `DELETE` keeps the record as `CANCELLED`, hides it from the list and from `GET`, refuses `PUT` on it, and refuses a second cancel. |
+| `TableChangeApiTest` | 6 | A table with an upcoming booking cannot be deleted (409), but one with only past or cancelled bookings can. Its seats cannot drop below an upcoming party (409), but can drop to exactly that party, and it can be renamed. |
 | `ReservationHistoryApiTest` | 6 | Created, updated and cancelled events with `before` and `after`, oldest first, history kept after a cancel, empty history for seeded reservations, 404 for an id that never existed. |
 | `AlternativesApiTest` | 9 | Suggested times nearest first, other tables that fit, same area first, a taken table left out, no time before opening, no time already passed, a moved booking not blocking its own suggestions, no alternatives on a past day, and no `alternatives` field on other errors. |
 | `MalformedInputApiTest` | 6 | A value that cannot be read (`"25:99"`, `"three"`), a body that is not JSON, a missing body, a bad `?date=` and a non-numeric id all get the `ApiError` shape, naming the field where there is one. |
@@ -40,4 +41,4 @@ mvn test
 - **Time zones.** The clock is UTC, which is also the restaurant's local time in Accra. A restaurant in another zone is not handled or tested.
 - **The format of the key.** Any non-blank string is accepted as an `Idempotency-Key`; there is no length limit, and none is tested.
 - **Load.** One lock serialises every write. That is correct for one restaurant on one server, but its throughput under heavy load is not measured.
-- **Behaviour the design leaves out** (see [DESIGN.md §11](../DESIGN.md#11-known-limitations)): authentication, persistence across restarts, several server instances, and a table being deleted or shrunk while it has bookings. None of these is handled, so none is tested.
+- **Behaviour the design leaves out** (see [DESIGN.md §11](../DESIGN.md#11-known-limitations)): authentication, persistence across restarts and several server instances. None of these is handled, so none is tested.

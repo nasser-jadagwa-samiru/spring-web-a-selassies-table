@@ -38,6 +38,7 @@ The rule: **400** means "fix how you wrote it", **422** means "understood, but i
 
 - The new feature is a **new resource**, `/api/booking-requests`. The existing endpoints keep their request and response bodies, and the starter's tests pass unchanged.
 - The old `POST` and `PUT` now refuse a double booking (409) and an overfilled table (422). That is a deliberate change: storing a double booking silently is worse for the business than refusing it. None of the existing tests books a taken slot or overfills a table.
+- Deleting a table, or lowering its seats, is refused (409) while upcoming bookings need it. Before, the bookings were silently stranded on a table that no longer existed.
 - `DELETE` still returns 204 and the reservation still disappears from `GET`, but the record is kept as `CANCELLED`. That is how "history is never lost" is met without changing what the booking app sees.
 - Opening hours and past dates are **not** added to the old endpoints, because their existing tests use fixed dates and would start failing after them.
 

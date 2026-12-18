@@ -57,8 +57,8 @@ class OpenApiContractTest {
                 arguments("/api/tables", "get", List.of("200")),
                 arguments("/api/tables", "post", List.of("201", "400")),
                 arguments("/api/tables/{id}", "get", List.of("200", "400", "404")),
-                arguments("/api/tables/{id}", "put", List.of("200", "400", "404")),
-                arguments("/api/tables/{id}", "delete", List.of("204", "400", "404")));
+                arguments("/api/tables/{id}", "put", List.of("200", "400", "404", "409")),
+                arguments("/api/tables/{id}", "delete", List.of("204", "400", "404", "409")));
     }
 
     @ParameterizedTest(name = "{1} {0} documents {2}")

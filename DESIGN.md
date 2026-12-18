@@ -67,6 +67,7 @@ Errors use the existing `ApiError` shape (`timestamp, status, error, message, fi
 | Start time outside opening hours | **422** | `OUTSIDE_OPENING_HOURS` | Same reasoning. |
 | Same key, different body | **422** | `IDEMPOTENCY_KEY_REUSED` | The key belongs to a different request. This is a client bug, not a state conflict. Same convention as the IETF Idempotency-Key draft. |
 | Table already booked for an overlapping time | **409** | `TABLE_TAKEN` | Clashes with the current state of the table's bookings. The body suggests alternatives (§8). |
+| Deleting a table, or lowering its seats, while upcoming bookings need it | **409** | `TABLE_HAS_BOOKINGS`, `SEATS_BELOW_BOOKED_PARTY` | Clashes with the current bookings, and becomes possible once they are moved or cancelled (§7). |
 
 If the body is invalid **and** the key is missing, the field errors are reported first (400 with `fields`), because the body is validated before the request reaches the service.
 
@@ -119,8 +120,10 @@ The bodies of the existing endpoints don't change. Their writes now go through t
 | `PUT /api/reservations/{id}` | As before, but moving a booking onto a taken slot returns **409**, and onto a table too small for the party returns **422**. A cancelled id returns **404**, so an update can never bring a cancelled booking back. |
 | `DELETE /api/reservations/{id}` | Still **204**, but it sets `status = CANCELLED` instead of erasing the record. Deleting an already-cancelled id returns 404, as deleting twice does today. |
 | `GET /api/reservations`, `GET /api/reservations/{id}` | A cancelled reservation is left out of the list and returns 404, exactly as a deleted one does today. |
+| `DELETE /api/tables/{id}` | Still **204**, unless the table has an upcoming confirmed booking: then **409** `TABLE_HAS_BOOKINGS`, so bookings are never stranded on a table that no longer exists. Past and cancelled bookings do not block it. |
+| `PUT /api/tables/{id}` | As before, but lowering `seats` below an upcoming booking's party returns **409** `SEATS_BELOW_BOOKED_PARTY`. Renaming, or lowering to exactly the largest party, still works. |
 
-The 409 and 422 on the old POST and PUT are a deliberate change: refusing a double booking or an overfilled table is better than storing one silently. None of the existing tests books a taken slot or seats more people than a table holds, so they all still pass.
+The 409 and 422 on the old POST and PUT, and the 409 on table changes, are a deliberate change: refusing a double booking, an overfilled table or a stranded booking is better than storing one silently. None of the existing tests books a taken slot, seats more people than a table holds, or changes a table with upcoming bookings, so they all still pass. Table changes take the same write lock as bookings, so a booking cannot land on a table in the moment it is deleted.
 
 Opening hours and past dates are **not** added to the old endpoints. The existing tests book fixed dates (24 December 2026), so a past-date check would make them fail once that date passes.
 
@@ -172,6 +175,7 @@ When a table is taken, the 409 body also says what *is* free. Example: table 3 i
 - `TableAvailability` (new): the overlap check, shared by booking and by the alternatives so the two can never disagree.
 - `AlternativesFinder` (new): the free times and tables offered on a 409 (§8).
 - `ReservationService` (existing): keeps its reads and passes its three writes to `BookingService`.
+- `TableService` (existing): its update and delete now refuse to strand upcoming bookings, under the same write lock.
 - Repositories: `ReservationRepository`, `DiningTableRepository`, plus new `BookingRequestRepository`, `IdempotencyRepository` and `ReservationHistoryRepository`.
 
 Everything uses constructor injection. Entities never leave the service layer; controllers only see DTOs.
@@ -184,7 +188,6 @@ Everything uses constructor injection. Entities never leave the service layer; c
 - **The old POST is not retry-safe.** It no longer double-books a slot, but a retry of a request that succeeded gets 409. The fix is to move the app to `/api/booking-requests`.
 - **A retry after 24 hours** is treated as a new request (§6).
 - **The old endpoints don't check opening hours or past dates,** because their existing tests use fixed dates (§7).
-- **Changing a table is not checked against its bookings.** Deleting a table or reducing its seats leaves existing reservations as they are, as today.
 
 ## 12. Test plan
 
@@ -200,6 +203,7 @@ The existing `ReservationApiTest` and `TableApiTest` must pass unchanged.
 | Opening hours | 12:00 → 201, 11:30 → 422. 20:00 (last sitting) → 201, 20:30 → 422. No alternative outside hours. |
 | Old endpoints | Old POST onto a taken slot → 409. Old POST with a party too large → 422. PUT onto a taken slot → 409. PUT onto a table too small → 422. PUT within the booking's own slot → 200. PUT on a cancelled id → 404. DELETE then GET → 404, while history still shows `CANCELLED`. |
 | History | Create, update, then cancel → three events in order, each with `action`, `at`, `via`, `before` and `after`. |
+| Table changes | Delete or shrink a table with an upcoming booking → 409. Delete with only past or cancelled bookings → 204. Shrink to exactly the largest party, or rename → 200. |
 | Bodies unchanged | Existing 400 and 404 bodies have no `code` or `alternatives` field. |
 
 The new tests fix the `Clock` to a known date, so their booking dates never drift into the past and start failing.

@@ -70,6 +70,11 @@ public class TableController {
     @ApiResponse(responseCode = "404", description = "No table with that id",
             content = @Content(mediaType = "application/json",
                     schema = @Schema(implementation = ApiError.class)))
+    @ApiResponse(responseCode = "409",
+            description = "SEATS_BELOW_BOOKED_PARTY: an upcoming booking has a larger party "
+                    + "than the new seat count",
+            content = @Content(mediaType = "application/json",
+                    schema = @Schema(implementation = ApiError.class)))
     public TableResponse update(@PathVariable Long id, @Valid @RequestBody TableRequest request) {
         return service.update(id, request);
     }
@@ -81,6 +86,11 @@ public class TableController {
             content = @Content(mediaType = "application/json",
                     schema = @Schema(implementation = ApiError.class)))
     @ApiResponse(responseCode = "404", description = "No table with that id",
+            content = @Content(mediaType = "application/json",
+                    schema = @Schema(implementation = ApiError.class)))
+    @ApiResponse(responseCode = "409",
+            description = "TABLE_HAS_BOOKINGS: the table has upcoming bookings; move or cancel "
+                    + "them first",
             content = @Content(mediaType = "application/json",
                     schema = @Schema(implementation = ApiError.class)))
     public ResponseEntity<Void> delete(@PathVariable Long id) {

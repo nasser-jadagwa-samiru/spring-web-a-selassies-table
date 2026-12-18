@@ -7,6 +7,7 @@ import com.selassies.table.exception.BookingRuleViolationException;
 import com.selassies.table.exception.ErrorCode;
 import com.selassies.table.exception.IdempotencyKeyMissingException;
 import com.selassies.table.exception.NotFoundException;
+import com.selassies.table.exception.TableInUseException;
 import com.selassies.table.exception.TableTakenException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -79,6 +80,11 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiError> tableTaken(TableTakenException ex) {
         return respond(HttpStatus.CONFLICT,
                 refusal(HttpStatus.CONFLICT, ex).withAlternatives(ex.getAlternatives()));
+    }
+
+    @ExceptionHandler(TableInUseException.class)
+    public ResponseEntity<ApiError> tableInUse(TableInUseException ex) {
+        return refuse(HttpStatus.CONFLICT, ex);
     }
 
     @ExceptionHandler(BookingRuleViolationException.class)

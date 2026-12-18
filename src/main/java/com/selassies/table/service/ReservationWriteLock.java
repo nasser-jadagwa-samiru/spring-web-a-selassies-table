@@ -14,6 +14,13 @@ public class ReservationWriteLock {
 
     private final ReentrantLock lock = new ReentrantLock();
 
+    public void execute(Runnable write) {
+        run(() -> {
+            write.run();
+            return null;
+        });
+    }
+
     public <T> T run(Supplier<T> write) {
         lock.lock();
         try {

@@ -612,6 +612,16 @@
               }
             },
             "description" : "No table with that id"
+          },
+          "409" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description" : "TABLE_HAS_BOOKINGS: the table has upcoming bookings; move or cancel them first"
           }
         },
         "summary" : "Remove a table",
@@ -714,6 +724,16 @@
               }
             },
             "description" : "No table with that id"
+          },
+          "409" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description" : "SEATS_BELOW_BOOKED_PARTY: an upcoming booking has a larger party than the new seat count"
           }
         },
         "summary" : "Change a table",
@@ -749,7 +769,7 @@
           },
           "code" : {
             "type" : "string",
-            "enum" : [ "IDEMPOTENCY_KEY_MISSING", "IDEMPOTENCY_KEY_REUSED", "TABLE_TAKEN", "PARTY_TOO_LARGE", "BOOKING_IN_PAST", "OUTSIDE_OPENING_HOURS" ]
+            "enum" : [ "IDEMPOTENCY_KEY_MISSING", "IDEMPOTENCY_KEY_REUSED", "TABLE_TAKEN", "PARTY_TOO_LARGE", "BOOKING_IN_PAST", "OUTSIDE_OPENING_HOURS", "TABLE_HAS_BOOKINGS", "SEATS_BELOW_BOOKED_PARTY" ]
           },
           "error" : {
             "type" : "string"
