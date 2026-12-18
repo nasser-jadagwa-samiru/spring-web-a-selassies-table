@@ -1,5 +1,10 @@
 package com.selassies.table;
 
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -7,11 +12,6 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.web.servlet.MockMvc;
-
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 // Input that cannot even be read must still get the ApiError shape, naming the bad field.
 @SpringBootTest
@@ -51,6 +51,14 @@ class MalformedInputApiTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message").value(NOT_JSON))
                 .andExpect(jsonPath("$.status").value(400));
+    }
+
+    @Test
+    void explainsABookingRequestBodyThatIsNotJson() throws Exception {
+        mockMvc.perform(post("/api/booking-requests").header("Idempotency-Key", "key-1")
+                        .contentType(MediaType.APPLICATION_JSON).content("{oops"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value(NOT_JSON));
     }
 
     @Test

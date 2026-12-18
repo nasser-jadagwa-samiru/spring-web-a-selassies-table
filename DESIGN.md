@@ -8,9 +8,9 @@
 
 | Resource | What it is |
 | --- | --- |
-| **Booking request** | A diner asking for a table at a date and time for a party. The client creates it, and it can be read back at its own URI. Its `status` is the outcome: `CONFIRMED` (a reservation exists) or `CANCELLED` (that reservation was cancelled since). With the waitlist it gains `WAITLISTED`. |
+| **Booking request** | A diner asking for a table at a date and time for a party. The client creates it, and it can be read back at its own URI. A keyed `POST` to the old endpoint creates one too, so its key has something to point to (§7). Its `status` is the outcome: `CONFIRMED` (a reservation exists) or `CANCELLED` (that reservation was cancelled since). With the waitlist it gains `WAITLISTED`. |
 | **Reservation** (existing) | The booking itself. It is the same reservation the existing endpoints serve. Internally it now has a `status` (`CONFIRMED`, `CANCELLED`) and a history of what happened to it. |
-| **Idempotency record** (internal) | `Idempotency-Key → (request fingerprint, booking request id, created at)`. It is never exposed. The server uses it to recognise a retry, and it is kept for 24 hours (§6). |
+| **Idempotency record** (internal) | `Idempotency-Key → (the request as sent, booking request id, created at)`. A retry matches when every field of its body is equal to the stored request. It is never exposed. The server uses it to recognise a retry, and it is kept for 24 hours (§6). |
 
 ## 3. Endpoints
 
@@ -39,7 +39,7 @@ Their request and response bodies stay as they are. What changes for them is exp
   "guestName": "Yaa Boateng", "phone": "0209988776" }
 ```
 
-**Success response:** `201 Created`, `Location: /api/booking-requests/1`
+**Success response:** `201 Created`, `Location: http://localhost:8080/api/booking-requests/1`
 ```json
 { "id": 1, "status": "CONFIRMED", "reservationId": 3, "tableId": 3,
   "date": "2026-12-24", "time": "19:30:00", "endsAt": "21:30:00", "partySize": 3,
@@ -49,9 +49,9 @@ Times come back as `HH:mm:ss`, the format the existing endpoints already use; re
 
 ## 4. Status codes
 
-Errors use the existing `ApiError` shape (`timestamp, status, error, message, fields`). Two optional fields are added, and both are left out of the JSON when empty, so existing 400 and 404 bodies keep exactly the fields they have today:
+Errors use the existing `ApiError` shape (`timestamp, status, error, message, fields`). Two optional fields are added, and both are left out of the JSON when they are not set, so existing 400 and 404 bodies keep exactly the fields they have today:
 - `code`: set only where the status alone does not say what went wrong: the missing-key 400, the 409s, the 410 and the 422s.
-- `alternatives`: set only on a 409 (§8).
+- `alternatives`: set only on a `TABLE_TAKEN` 409 (§8), and always present there, even when both of its lists are empty.
 
 | Situation | Status | `code` | Why this status |
 | --- | --- | --- | --- |
@@ -60,7 +60,7 @@ Errors use the existing `ApiError` shape (`timestamp, status, error, message, fi
 | `Idempotency-Key` header missing or blank | **400** | `IDEMPOTENCY_KEY_MISSING` | The request is malformed. Retry safety is required on this endpoint. |
 | Invalid fields (missing date, party size 0, …) or a value that cannot be read (`"time": "25:99"`, `"partySize": "three"`) | **400** | — (`fields` names each bad field) | Malformed input. The same body the existing endpoints return today. |
 | Body missing or not JSON | **400** | — (`message` says so; no field to name) | Malformed input. |
-| A path id or `?date=` filter in the wrong format (`/abc`) | **400** | — (`fields` names the parameter) | Malformed input. Applies to the existing endpoints too; before, these 400s had an empty body. |
+| A path id or `?date=` filter in the wrong format (`/abc`) | **400** | — (`fields` names the parameter) | Malformed input. Applies to the existing endpoints too; before, these 400s did not use the `ApiError` shape. |
 | Table or booking request does not exist | **404** | — | Unknown resource. Matches the existing endpoints. |
 | Party larger than the table's `seats` | **422** | `PARTY_TOO_LARGE` | Every field is valid, but the request is impossible for this table. Retrying will never succeed, and it isn't a clash with another booking, so 409 is wrong. |
 | Date and time already in the past | **422** | `BOOKING_IN_PAST` | Same reasoning: well-formed, but impossible. |
@@ -90,7 +90,7 @@ The diner taps "Book". The app generates key `K` **before** the first send and r
 
 | Step | What happens | State afterwards |
 | --- | --- | --- |
-| 1. First POST with `K` | Key unseen → validate → not in the past, within opening hours → table exists, seats, overlap → save reservation 3, booking request 1, the key record `K → (fingerprint, 1)` and a `CREATED` history event. **201**. | Reservation 3 `CONFIRMED`. One key record. |
+| 1. First POST with `K` | Body valid → key present → key unseen → not in the past, within opening hours → table exists, seats, overlap → save reservation 3, booking request 1, the key record `K → (request, 1)` and a `CREATED` history event. **201**. | Reservation 3 `CONFIRMED`. One key record. |
 | The response is lost (timeout) | — | Unchanged |
 | 2. Retry POST with `K`, same body | Key seen, body matches → return booking request 1 as it is now. **200**. No checks re-run, nothing saved. | **Unchanged: still one reservation.** |
 | 3. POST with `K`, different body | Key seen, body differs → **422** `IDEMPOTENCY_KEY_REUSED`. | Unchanged |
@@ -101,11 +101,11 @@ The diner taps "Book". The app generates key `K` **before** the first send and r
 
 **Why the current state and not a copy of the first answer?** If the booking was cancelled or moved since, the app should show that, not a stale "confirmed".
 
-**Only successful requests keep their key.** The key record is saved in the same step as the booking. A request refused with 400, 404, 409 or 422, or one that fails unexpectedly, records nothing. The client can correct the request and send it again with the same key.
+**Only successful requests keep their key.** Every check runs before anything is saved, so a request refused with 400, 404, 409 or 422 records nothing, and the client can correct it and send it again with the same key. The key record is saved last, after the reservation and the booking request. There is no transaction: with in-memory maps nothing after the checks is expected to fail, but with a database these three saves would belong in one transaction.
 
 **Key lifetime: 24 hours.** A lookup ignores records older than 24 hours (time comes from an injected `Clock`, so tests can move it forward), and a scheduled job removes them every hour. A retry after expiry is treated as a new request. If the booking still exists, that new request gets **409** for its own slot. Apps retry within seconds or minutes, so this is acceptable, and it is listed in §11. The booking request itself is never removed; only the key record expires.
 
-**One lock for every write.** Every write to reservations takes the same lock: the new POST (key lookup, checks, save), the old POST, PUT and DELETE. Cancelling frees a slot and an update can take one, so they must not interleave with a create. Results:
+**One lock for every reservation write and table change.** The same lock is taken by the new POST (key lookup, checks, save), the old POST, PUT and DELETE, and by changing or deleting a table. Adding a table takes no lock, because a new table cannot strand a booking. Cancelling frees a slot and an update can take one, so they must not interleave with a create. Results:
 - **Two requests with the same key at the same instant:** one creates (201). The other waits, then sees the key and replays (200). Exactly one reservation.
 - **Two different keys for the same slot:** exactly one 201. The other gets 409.
 
@@ -128,7 +128,7 @@ The 409 and 422 on the old POST and PUT, and the 409 on table changes, are a del
 
 Opening hours and past dates are **not** added to the old endpoints. The existing tests book fixed dates (24 December 2026), so a past-date check would make them fail once that date passes.
 
-**An optional key on the old `POST`.** Without the header, the endpoint works as it always has, so clients that send no key are not affected. With it, the endpoint is retry-safe through the same key store, lock and 24-hour lifetime as `/api/booking-requests`. Keys are shared between the two endpoints, so one key means one booking, whichever endpoint it reaches. Its rules stay the old endpoint's: no opening-hours or past-date checks.
+**An optional key on the old `POST`.** Without the header, the endpoint behaves as the table above describes and a retry is not recognised, so clients that send no key see no change. With it, the endpoint is retry-safe through the same key store, lock and 24-hour lifetime as `/api/booking-requests`. Keys are shared between the two endpoints, so one key means one booking, whichever endpoint it reaches. Its rules stay the old endpoint's: no opening-hours or past-date checks.
 
 | Old `POST` with `Idempotency-Key: K` | Result |
 | --- | --- |
@@ -159,10 +159,11 @@ When a table is taken, the 409 body also says what *is* free. Example: table 3 i
     "sameTime":  [ { "tableId": 2, "seats": 4, "area": "Main floor" },
                    { "tableId": 4, "seats": 6, "area": "Terrace" } ] } }
 ```
+Trimmed for space: the full body also has `timestamp`, `error` and `fields`, as every `ApiError` does.
 - **sameTable:** step outwards from the requested time in 30-minute steps, on the same day only, and return up to 3 times, nearest first, when this table is free for a full sitting. On a tie the earlier time comes first.
-- **sameTime:** up to 3 other tables that are free at the requested time and have enough seats, same `area` first. Table 1 is left out above because it has 2 seats.
+- **sameTime:** up to 3 other tables that are free at the requested time and have enough seats, same `area` first. Table 1 is left out above because it has 2 seats. If the requested start is itself in the past or outside opening hours, `sameTime` is empty.
 - A 409 from the old `POST` and `PUT /api/reservations` carries the same alternatives. When a booking is being moved, its own current sitting does not count as taken.
-- Every alternative follows the same rules as a booking: within opening hours (that is why 21:00, the first time after the booking ends, is not offered), not in the past, and free for a full 2-hour sitting.
+- Every alternative follows the booking-requests endpoint's rules, even on a 409 from the old endpoints: within opening hours (that is why 21:00, the first time after the booking ends, is not offered), not in the past, and free for a full 2-hour sitting.
 
 **Value:** a "no" becomes "not then, but this works". The diner rebooks in one tap instead of leaving, and the restaurant keeps a booking it would otherwise lose. The body contains no other diners' names or phone numbers.
 
@@ -177,11 +178,14 @@ When a table is taken, the 409 body also says what *is* free. Example: table 3 i
 ## 10. Where the logic lives
 
 - `BookingRequestController` (new, thin): reads the header and body and maps the result to 201 or 200 with headers.
-- `BookingRequestService` (new): the Idempotency-Key, replay, the past-date and opening-hours checks, the 24-hour key expiry and its hourly cleanup. The old `POST` uses the same key path when it is sent a key, without the past-date and opening-hours checks.
+- `BookingRequestService` (new): the key lookup, replay and the booking request itself. The old `POST` uses the same path when it is sent a key, without the past-date and opening-hours checks.
+- `IdempotencyKeys` (new): stores each key with its request, ignores keys older than 24 hours, and removes them every hour.
 - `ReservationController` (existing): gains `GET /{id}/history`, and its `POST` reads the optional `Idempotency-Key` (201, or 200 with headers on a replay). Without the header the `POST` takes the same path as before; the other methods are unchanged.
 - `GlobalExceptionHandler` (existing): gains handlers for 409, 410 and 422, for the missing key (400), and for input that cannot be read (400). Its existing 400 and 404 handlers keep their output.
-- `BookingService` (new): every reservation write (create, update, cancel) with the table, seat and overlap checks and the history events.
-- `ReservationWriteLock` (new): the one lock both services take. It is reentrant, so a booking request can hold it while it calls `BookingService`, which takes it again.
+- `BookingService` (new): every reservation write (create, update, cancel), under the write lock, with its history event.
+- `BookingChecks` (new): every booking rule: table exists, seats, overlap (all writes), and past date and opening hours (booking requests only).
+- `ReservationWriteLock` (new): the one lock that `BookingService`, `BookingRequestService` and `TableService` take. It is reentrant, so a booking request can hold it while it calls `BookingService`, which takes it again.
+- `WriteOrigin` (new): the request each history event records in `via`, kept in one place.
 - `ReservationHistoryService` (new): records and reads history events.
 - `TableAvailability` (new): the overlap check, shared by booking and by the alternatives so the two can never disagree.
 - `AlternativesFinder` (new): the free times and tables offered on a 409 (§8).
@@ -206,7 +210,7 @@ The brief asks to extend the starter, not to rebuild it, so these are left as th
 - **The key is optional on the old `POST`.** Without it, a retry of a request that succeeded still gets 409 for the diner's own booking, as in §6. Requiring it would break every client that sends no key, including the starter's tests. A client opts in by sending a key, or moves to `/api/booking-requests`.
 - **The old endpoints don't check opening hours or past dates,** because their existing tests use fixed dates (§7).
 - **A retry after 24 hours** is treated as a new request (§6). Apps retry within seconds or minutes, and the limit keeps the key store from growing forever.
-- **One lock for every write.** Simple, and correct for one restaurant on one server, at the cost of throughput under heavy load.
+- **One lock for every reservation write and table change.** Simple, and correct for one restaurant on one server, at the cost of throughput under heavy load.
 
 ## 12. Test plan
 
@@ -222,10 +226,10 @@ The existing `ReservationApiTest` and `TableApiTest` must pass unchanged.
 | Opening hours | 12:00 → 201, 11:30 → 422. 20:00 (last sitting) → 201, 20:30 → 422. No alternative outside hours. |
 | Old endpoints | Old POST onto a taken slot → 409. Old POST with a party too large → 422. PUT onto a taken slot → 409. PUT onto a table too small → 422. PUT within the booking's own slot → 200. PUT on a cancelled id → 404. DELETE then GET → 404, while history still shows `CANCELLED`. |
 | Key on the old `POST` | With a key → 201. Retry → 200 with `Location`, `Idempotency-Replayed: true`, one reservation. Different body → 422. Retry after a cancel → 410, nothing recreated. Blank key → 400. A refused request, then the corrected one with the same key → 201. Past date and 23:00 still accepted. History records the old endpoint. A key first used on `/api/booking-requests` → 200 with the same reservation. |
-| History | Create, update, then cancel → three events in order, each with `action`, `at`, `via`, `before` and `after`. |
+| History | Create, update, then cancel → three events, oldest first. Each kind of event is checked for its `action`, `at`, `via`, `before` and `after`. |
 | Table changes | Delete or shrink a table with an upcoming booking → 409. Delete with only past or cancelled bookings → 204. Shrink to exactly the largest party, or rename → 200. |
 | Bodies unchanged | Existing 400 and 404 bodies have no `code` or `alternatives` field. |
 
-The new tests fix the `Clock` to a known date, so their booking dates never drift into the past and start failing.
+Every test whose result depends on the current time fixes the `Clock` to 2026-12-18 10:00 UTC, so its booking dates never drift into the past and start failing.
 
 What the tests cover, and what they do not, is in [docs/TESTING.md](docs/TESTING.md).

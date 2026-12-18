@@ -10,14 +10,14 @@ import com.selassies.table.model.DiningTable;
 import com.selassies.table.model.Reservation;
 import com.selassies.table.repository.DiningTableRepository;
 import com.selassies.table.repository.ReservationRepository;
-import org.springframework.stereotype.Service;
-
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.List;
+import org.springframework.stereotype.Service;
 
 // Table changes take the reservation write lock, so a booking can never land on a table in the
-// moment that table is deleted or shrunk.
+// moment that table is deleted or shrunk. Adding a table takes no lock: a new table cannot
+// strand a booking.
 @Service
 public class TableService {
 
@@ -28,7 +28,7 @@ public class TableService {
     private final Clock clock;
 
     public TableService(DiningTableRepository tables, ReservationRepository reservations,
-                        ReservationRules rules, ReservationWriteLock writeLock, Clock clock) {
+            ReservationRules rules, ReservationWriteLock writeLock, Clock clock) {
         this.tables = tables;
         this.reservations = reservations;
         this.rules = rules;
@@ -36,16 +36,21 @@ public class TableService {
         this.clock = clock;
     }
 
-    public List<TableResponse> list() { return tables.findAll().stream().map(TableService::toResponse).toList(); }
+    public List<TableResponse> list() {
+        return tables.findAll().stream().map(TableService::toResponse).toList();
+    }
 
-    public TableResponse get(Long id) { return toResponse(find(id)); }
+    public TableResponse get(Long id) {
+        return toResponse(find(id));
+    }
 
     public TableResponse create(TableRequest request) {
-        return toResponse(tables.save(new DiningTable(null, request.label(), request.seats(), request.area())));
+        return toResponse(tables.save(
+                new DiningTable(null, request.label(), request.seats(), request.area())));
     }
 
     public TableResponse update(Long id, TableRequest request) {
-        return writeLock.run(() -> {
+        return writeLock.call(() -> {
             find(id);
             requireRoomForUpcomingParties(id, request.seats());
             return toResponse(tables.save(
@@ -93,7 +98,8 @@ public class TableService {
     }
 
     private DiningTable find(Long id) {
-        return tables.findById(id).orElseThrow(() -> new NotFoundException("Table " + id + " not found"));
+        return tables.findById(id)
+                .orElseThrow(() -> new NotFoundException("Table " + id + " not found"));
     }
 
     static TableResponse toResponse(DiningTable t) {

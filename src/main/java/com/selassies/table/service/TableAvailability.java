@@ -4,10 +4,9 @@ import com.selassies.table.config.ReservationRules;
 import com.selassies.table.model.Sitting;
 import com.selassies.table.model.TableSitting;
 import com.selassies.table.repository.ReservationRepository;
-import org.springframework.stereotype.Component;
-
 import java.util.Objects;
 import java.util.Optional;
+import org.springframework.stereotype.Component;
 
 // Answers "is this table free for this sitting?" for both booking and suggesting alternatives.
 @Component

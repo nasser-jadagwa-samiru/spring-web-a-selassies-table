@@ -7,6 +7,7 @@ import java.time.LocalDateTime;
 import java.time.LocalTime;
 
 public class Reservation {
+
     private final Long id;
     private final Long tableId;
     private final LocalDate date;
@@ -17,7 +18,7 @@ public class Reservation {
     private final Instant cancelledAt;
 
     public Reservation(Long id, Long tableId, LocalDate date, LocalTime time,
-                       int partySize, String guestName, String phone) {
+            int partySize, String guestName, String phone) {
         this.id = id;
         this.tableId = tableId;
         this.date = date;
@@ -64,14 +65,39 @@ public class Reservation {
         return cancelledAt == null ? ReservationStatus.CONFIRMED : ReservationStatus.CANCELLED;
     }
 
-    public boolean isCancelled() { return cancelledAt != null; }
+    public boolean isCancelled() {
+        return cancelledAt != null;
+    }
 
-    public Long getId() { return id; }
-    public Long getTableId() { return tableId; }
-    public LocalDate getDate() { return date; }
-    public LocalTime getTime() { return time; }
-    public int getPartySize() { return partySize; }
-    public String getGuestName() { return guestName; }
-    public String getPhone() { return phone; }
-    public Instant getCancelledAt() { return cancelledAt; }
+    public Long getId() {
+        return id;
+    }
+
+    public Long getTableId() {
+        return tableId;
+    }
+
+    public LocalDate getDate() {
+        return date;
+    }
+
+    public LocalTime getTime() {
+        return time;
+    }
+
+    public int getPartySize() {
+        return partySize;
+    }
+
+    public String getGuestName() {
+        return guestName;
+    }
+
+    public String getPhone() {
+        return phone;
+    }
+
+    public Instant getCancelledAt() {
+        return cancelledAt;
+    }
 }

@@ -6,15 +6,12 @@ import com.selassies.table.model.Reservation;
 import com.selassies.table.model.ReservationAction;
 import com.selassies.table.model.ReservationEvent;
 import com.selassies.table.repository.ReservationHistoryRepository;
-import org.springframework.stereotype.Service;
-
 import java.time.Clock;
 import java.util.List;
+import org.springframework.stereotype.Service;
 
 @Service
 public class ReservationHistoryService {
-
-    private static final String RESERVATION_PATH = "/api/reservations/";
 
     private final ReservationHistoryRepository history;
     private final Clock clock;
@@ -24,22 +21,24 @@ public class ReservationHistoryService {
         this.clock = clock;
     }
 
-    public void recordCreated(Reservation created, String via) {
+    public void recordCreated(Reservation created, WriteOrigin origin) {
         history.append(new ReservationEvent(created.getId(), ReservationAction.CREATED,
-                clock.instant(), via, null, created));
+                clock.instant(), origin.describe(created.getId()), null, created));
     }
 
     public void recordUpdated(Reservation before, Reservation after) {
         history.append(new ReservationEvent(after.getId(), ReservationAction.UPDATED,
-                clock.instant(), "PUT " + RESERVATION_PATH + after.getId(), before, after));
+                clock.instant(), WriteOrigin.RESERVATION_PUT.describe(after.getId()), before,
+                after));
     }
 
     public void recordCancelled(Reservation before, Reservation after) {
         history.append(new ReservationEvent(after.getId(), ReservationAction.CANCELLED,
-                clock.instant(), "DELETE " + RESERVATION_PATH + after.getId(), before, after));
+                clock.instant(), WriteOrigin.RESERVATION_DELETE.describe(after.getId()), before,
+                after));
     }
 
-    public List<ReservationEventResponse> findFor(Long reservationId) {
+    public List<ReservationEventResponse> listFor(Long reservationId) {
         return history.findByReservationId(reservationId).stream().map(this::toResponse).toList();
     }
 

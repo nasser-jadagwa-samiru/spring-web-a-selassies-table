@@ -1,13 +1,10 @@
 package com.selassies.table;
 
-import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
-import org.springframework.http.MediaType;
-import org.springframework.test.annotation.DirtiesContext;
-import org.springframework.test.web.servlet.MockMvc;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
+import com.jayway.jsonpath.JsonPath;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
@@ -15,15 +12,22 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
-import java.util.function.IntFunction;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.RequestBuilder;
 
 // Each round sends several requests for one slot at the same instant. A single race can pass
-// by luck, so the tests run many rounds, each on a fresh future day.
+// by luck, so the tests run many rounds, each on a fresh day after the fixed test clock.
 @SpringBootTest
 @AutoConfigureMockMvc
+@Import(TestClockConfig.class)
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_EACH_TEST_METHOD)
 class ConcurrentBookingRequestTest {
 
@@ -32,78 +36,95 @@ class ConcurrentBookingRequestTest {
     private static final LocalDate FIRST_DAY = LocalDate.of(2027, 6, 1);
     private static final String BOOKING_REQUESTS = "/api/booking-requests";
     private static final String RESERVATIONS = "/api/reservations";
+    private static final KeyScheme SAME_KEY = (round, attempt) -> "same-key-" + round;
+    private static final KeyScheme KEY_PER_DINER =
+            (round, attempt) -> "diner-" + round + "-" + attempt;
 
     @Autowired
     private MockMvc mockMvc;
 
+    // Which Idempotency-Key the given attempt of the given round sends.
+    @FunctionalInterface
+    interface KeyScheme {
+        String keyFor(int round, int attempt);
+    }
+
+    // One request wins with 201, every other one gets the losing status.
+    record Race(String path, KeyScheme keys, HttpStatus losers) {
+    }
+
     @Test
     void createsOneBookingWhenTheSameKeyArrivesSeveralTimesAtOnce() throws Exception {
-        List<String> unexpectedRounds = new ArrayList<>();
-        for (int round = 0; round < ROUNDS; round++) {
-            String key = "same-key-" + round;
-            LocalDate day = FIRST_DAY.plusDays(round);
-            List<Integer> statuses = race(BOOKING_REQUESTS, day, attempt -> key);
-            if (count(statuses, 201) != 1 || count(statuses, 200) != REQUESTS_PER_ROUND - 1) {
-                unexpectedRounds.add("round " + round + ": " + statuses);
-            }
-        }
-        assertEquals(List.of(), unexpectedRounds);
+        assertEquals(List.of(), unexpectedRounds(new Race(BOOKING_REQUESTS, SAME_KEY,
+                HttpStatus.OK)));
     }
 
     @Test
     void createsOneReservationWhenTheSameKeyReachesTheOldEndpointAtOnce() throws Exception {
-        List<String> unexpectedRounds = new ArrayList<>();
-        for (int round = 0; round < ROUNDS; round++) {
-            String key = "old-endpoint-key-" + round;
-            LocalDate day = FIRST_DAY.plusDays(round);
-            List<Integer> statuses = race(RESERVATIONS, day, attempt -> key);
-            if (count(statuses, 201) != 1 || count(statuses, 200) != REQUESTS_PER_ROUND - 1) {
-                unexpectedRounds.add("round " + round + ": " + statuses);
-            }
-        }
-        assertEquals(List.of(), unexpectedRounds);
+        assertEquals(List.of(), unexpectedRounds(new Race(RESERVATIONS, SAME_KEY,
+                HttpStatus.OK)));
     }
 
     @Test
     void createsOneBookingWhenDifferentDinersRaceForOneSlot() throws Exception {
-        List<String> unexpectedRounds = new ArrayList<>();
-        for (int round = 0; round < ROUNDS; round++) {
-            String keyPrefix = "diner-" + round + "-";
-            LocalDate day = FIRST_DAY.plusDays(round);
-            List<Integer> statuses = race(BOOKING_REQUESTS, day, attempt -> keyPrefix + attempt);
-            if (count(statuses, 201) != 1 || count(statuses, 409) != REQUESTS_PER_ROUND - 1) {
-                unexpectedRounds.add("round " + round + ": " + statuses);
-            }
-        }
-        assertEquals(List.of(), unexpectedRounds);
+        assertEquals(List.of(), unexpectedRounds(new Race(BOOKING_REQUESTS, KEY_PER_DINER,
+                HttpStatus.CONFLICT)));
     }
 
-    private List<Integer> race(String path, LocalDate day, IntFunction<String> keyForAttempt)
-            throws Exception {
-        String body = new TestBooking(3, day.toString(), "19:00", 2).json();
+    // A round is unexpected unless exactly one request won, every other one lost, and the day
+    // holds exactly one reservation.
+    private List<String> unexpectedRounds(Race race) throws Exception {
+        List<String> unexpected = new ArrayList<>();
+        for (int round = 0; round < ROUNDS; round++) {
+            List<Integer> statuses = run(race, round);
+            int booked = reservationsOn(FIRST_DAY.plusDays(round));
+            if (count(statuses, HttpStatus.CREATED) != 1
+                    || count(statuses, race.losers()) != REQUESTS_PER_ROUND - 1
+                    || booked != 1) {
+                unexpected.add("round " + round + ": " + statuses + ", " + booked + " booked");
+            }
+        }
+        return unexpected;
+    }
+
+    private List<Integer> run(Race race, int round) throws Exception {
+        String body = new TestBooking(3, FIRST_DAY.plusDays(round).toString(), "19:00", 2).json();
         CountDownLatch startingGun = new CountDownLatch(1);
-        List<Future<Integer>> attempts = new ArrayList<>();
         try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            List<Future<Integer>> attempts = new ArrayList<>();
             for (int attempt = 0; attempt < REQUESTS_PER_ROUND; attempt++) {
-                String key = keyForAttempt.apply(attempt);
+                RequestBuilder request = post(race.path())
+                        .header("Idempotency-Key", race.keys().keyFor(round, attempt))
+                        .contentType(MediaType.APPLICATION_JSON).content(body);
                 attempts.add(executor.submit(() -> {
                     startingGun.await();
-                    return mockMvc.perform(post(path)
-                                    .header("Idempotency-Key", key)
-                                    .contentType(MediaType.APPLICATION_JSON).content(body))
-                            .andReturn().getResponse().getStatus();
+                    return statusOf(request);
                 }));
             }
             startingGun.countDown();
-            List<Integer> statuses = new ArrayList<>();
-            for (Future<Integer> attempt : attempts) {
-                statuses.add(attempt.get());
-            }
-            return statuses;
+            return statusesOf(attempts);
         }
     }
 
-    private static long count(List<Integer> statuses, int status) {
-        return statuses.stream().filter(s -> s == status).count();
+    private int statusOf(RequestBuilder request) throws Exception {
+        return mockMvc.perform(request).andReturn().getResponse().getStatus();
+    }
+
+    private int reservationsOn(LocalDate day) throws Exception {
+        String list = mockMvc.perform(get(RESERVATIONS).param("date", day.toString()))
+                .andReturn().getResponse().getContentAsString();
+        return JsonPath.read(list, "$.length()");
+    }
+
+    private static List<Integer> statusesOf(List<Future<Integer>> attempts) throws Exception {
+        List<Integer> statuses = new ArrayList<>();
+        for (Future<Integer> attempt : attempts) {
+            statuses.add(attempt.get());
+        }
+        return statuses;
+    }
+
+    private static long count(List<Integer> statuses, HttpStatus status) {
+        return statuses.stream().filter(code -> code == status.value()).count();
     }
 }

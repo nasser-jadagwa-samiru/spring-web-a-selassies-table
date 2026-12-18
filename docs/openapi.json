@@ -9,11 +9,11 @@
     "url" : "http://localhost:8080"
   } ],
   "tags" : [ {
-    "description" : "The original reservation endpoints, kept for the existing booking app. Writes follow the same booking rules as booking requests.",
-    "name" : "Reservations"
-  }, {
     "description" : "Reserve a table safely over an unreliable connection",
     "name" : "Booking requests"
+  }, {
+    "description" : "The original reservation endpoints, kept for the existing booking app. Writes share the table, seat and overlap checks of booking requests, but not their opening-hours and past-date checks.",
+    "name" : "Reservations"
   } ],
   "paths" : {
     "/api/booking-requests" : {
@@ -212,14 +212,14 @@
                 }
               }
             },
-            "description" : "A path id or date filter that is not in a valid format, named in fields"
+            "description" : "A date filter that is not a valid YYYY-MM-DD date, named in fields"
           }
         },
         "summary" : "List reservations, optionally for one date; cancelled ones are left out",
         "tags" : [ "Reservations" ]
       },
       "post" : {
-        "description" : "Without the header this works as it always has, and a retry after a lost response gets 409 for the diner's own booking. With it, a retry gets the same reservation back. Keys are shared with booking requests.",
+        "description" : "Without the header a retry is not recognised: a retry after a lost response gets 409 for the diner's own booking. With it, a retry gets the same reservation back. Keys are shared with booking requests.",
         "operationId" : "create_1",
         "parameters" : [ {
           "description" : "Optional. A unique value per booking, reused on retries. Sent blank, it is refused with 400 IDEMPOTENCY_KEY_MISSING.",
@@ -364,7 +364,7 @@
                 }
               }
             },
-            "description" : "A path id or date filter that is not in a valid format, named in fields"
+            "description" : "A path id that is not a number, named in fields"
           },
           "404" : {
             "content" : {
@@ -410,7 +410,7 @@
                 }
               }
             },
-            "description" : "A path id or date filter that is not in a valid format, named in fields"
+            "description" : "A path id that is not a number, named in fields"
           },
           "404" : {
             "content" : {
@@ -466,7 +466,7 @@
                 }
               }
             },
-            "description" : "Invalid or unreadable fields, named in fields; or a body that is not JSON"
+            "description" : "A path id that is not a number, invalid or unreadable fields, or a body that is not JSON; the bad id or field is named in fields"
           },
           "404" : {
             "content" : {
@@ -538,7 +538,7 @@
                 }
               }
             },
-            "description" : "A path id or date filter that is not in a valid format, named in fields"
+            "description" : "A path id that is not a number, named in fields"
           },
           "404" : {
             "content" : {
@@ -758,7 +758,7 @@
                 }
               }
             },
-            "description" : "Invalid or unreadable fields, named in fields; or a body that is not JSON"
+            "description" : "A path id that is not a number, invalid or unreadable fields, or a body that is not JSON; the bad id or field is named in fields"
           },
           "404" : {
             "content" : {

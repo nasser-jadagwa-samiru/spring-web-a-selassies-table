@@ -1,21 +1,5 @@
 package com.selassies.table;
 
-import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
-import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Import;
-import org.springframework.context.annotation.Primary;
-import org.springframework.http.MediaType;
-import org.springframework.test.annotation.DirtiesContext;
-import org.springframework.test.web.servlet.MockMvc;
-
-import java.time.Clock;
-import java.time.Instant;
-import java.time.ZoneOffset;
-
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -25,30 +9,26 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.MediaType;
+import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.test.web.servlet.MockMvc;
+
 @SpringBootTest
 @AutoConfigureMockMvc
-@Import(ReservationHistoryApiTest.FixedClock.class)
+@Import(TestClockConfig.class)
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_EACH_TEST_METHOD)
 class ReservationHistoryApiTest {
 
-    private static final String NOW = "2026-12-18T10:00:00Z";
-
-    private static final String BODY = """
-            {"tableId":3,"date":"2026-12-24","time":"19:30","partySize":3,
-             "guestName":"Yaa Boateng","phone":"0209988776"}
-            """;
+    private static final String NOW = TestClockConfig.NOW.toString();
+    private static final String BODY = TestBooking.CHRISTMAS_EVE.json();
 
     @Autowired
     private MockMvc mockMvc;
-
-    @TestConfiguration
-    static class FixedClock {
-        @Bean
-        @Primary
-        Clock fixedClock() {
-            return Clock.fixed(Instant.parse(NOW), ZoneOffset.UTC);
-        }
-    }
 
     @Test
     void recordsACreatedReservation() throws Exception {
@@ -74,6 +54,7 @@ class ReservationHistoryApiTest {
         mockMvc.perform(get("/api/reservations/2/history"))
                 .andExpect(jsonPath("$.length()").value(1))
                 .andExpect(jsonPath("$[0].action").value("UPDATED"))
+                .andExpect(jsonPath("$[0].at").value(NOW))
                 .andExpect(jsonPath("$[0].via").value("PUT /api/reservations/2"))
                 .andExpect(jsonPath("$[0].before.tableId").value(1))
                 .andExpect(jsonPath("$[0].before.guestName").value("Kofi Mensah"))
@@ -89,6 +70,7 @@ class ReservationHistoryApiTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(1))
                 .andExpect(jsonPath("$[0].action").value("CANCELLED"))
+                .andExpect(jsonPath("$[0].at").value(NOW))
                 .andExpect(jsonPath("$[0].via").value("DELETE /api/reservations/1"))
                 .andExpect(jsonPath("$[0].before.status").value("CONFIRMED"))
                 .andExpect(jsonPath("$[0].after.status").value("CANCELLED"));

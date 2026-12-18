@@ -32,7 +32,7 @@ Details that make it hold up:
 | **404** | Unknown table, reservation or booking request | The thing named does not exist. Matches what the existing endpoints already return. |
 | **410** | Old `POST` only: a retry whose reservation was cancelled since | The new endpoint can answer 200 with `"status": "CANCELLED"`, but the old response has no `status` field, so a 200 there would look like a live booking. 410 says the booking existed and is gone, and nothing is recreated. |
 | **409** | The table is booked for an overlapping sitting | The request is fine, but it clashes with the *current state* of the bookings. It might succeed at another time or table, which is why the body suggests some. |
-| **422** | Party too large, a time in the past, outside opening hours, a key reused for a different body | Well-formed, but it can **never** succeed as asked. Retrying unchanged will always fail, and it is not a clash with another booking, so 409 would mislead. |
+| **422** | Party too large, a key reused for a different body, and on the new endpoint a time in the past or outside opening hours | Well-formed, but it can **never** succeed as asked. Retrying unchanged will always fail, and it is not a clash with another booking, so 409 would mislead. |
 
 The rule: **400** means "fix how you wrote it", **422** means "understood, but impossible as asked", **409** means "clashes with what is booked right now". Because one status can have several causes, errors carry a machine-readable `code` (for example `PARTY_TOO_LARGE`). It is left out where the status says enough, so the existing 400 and 404 bodies keep exactly the fields they had.
 
@@ -41,9 +41,9 @@ The rule: **400** means "fix how you wrote it", **422** means "understood, but i
 - The new feature is a **new resource**, `/api/booking-requests`. The existing endpoints keep their request and response bodies, and the starter's tests pass unchanged.
 - The old `POST` and `PUT` now refuse a double booking (409) and an overfilled table (422). That is a deliberate change: storing a double booking silently is worse for the business than refusing it. None of the existing tests books a taken slot or overfills a table.
 - Deleting a table, or lowering its seats, is refused (409) while upcoming bookings need it. Before, the bookings were silently stranded on a table that no longer existed.
-- `DELETE` still returns 204 and the reservation still disappears from `GET`, but the record is kept as `CANCELLED`. That is how "history is never lost" is met without changing what the booking app sees.
+- `DELETE` still returns 204 and the reservation still disappears from `GET`, but the record is kept as `CANCELLED`. That is how "history is never lost" is met without changing what the booking app sees, for as long as the app runs: storage is in memory, as in the starter.
 - Opening hours and past dates are **not** added to the old endpoints, because their existing tests use fixed dates and would start failing after them.
-- The old `POST` accepts an optional `Idempotency-Key`. Without the header it behaves exactly as before; the 410 and the replay 200 can only reach a client that sends one.
+- The old `POST` accepts an optional `Idempotency-Key`. Without the header nothing about retries changes; the 410 and the replay 200 can only reach a client that sends one.
 
 ## How the waitlist fits in without a rewrite
 
@@ -59,7 +59,7 @@ The owner said a waitlist is coming. The design absorbs it because the client cr
 
 A bare "table taken" ends the conversation, and the diner may leave. The 409 now carries up to three free times at the same table (nearest first) and up to three other tables free at the requested time (same area first). The diner rebooks in one tap, and the restaurant keeps a booking it would otherwise lose.
 
-The suggestions use **the same overlap check** as booking itself, so a suggested slot is never refused when the diner takes it (unless someone books it first). They follow the same rules as a booking: within opening hours, not in the past, big enough for the party. They name no other diner. They are also the groundwork for the waitlist: when the list is empty, "join the waitlist" is the next offer.
+The suggestions use **the same overlap check** as booking itself, so a suggested slot is never refused when the diner takes it (unless someone books it first). They follow the booking-requests endpoint's rules, even on a 409 from the old endpoints: within opening hours, not in the past, big enough for the party. They name no other diner. They are also the groundwork for the waitlist: when the list is empty, "join the waitlist" is the next offer.
 
 ## Trade-offs accepted
 
@@ -71,6 +71,6 @@ Left as the starter has them, because the brief asks to extend it, not rebuild i
 
 Chosen on purpose:
 
-- **One lock for all writes.** Simple and correct for one restaurant on one server, at the cost of throughput under heavy load.
+- **One lock for every reservation write and table change.** Simple and correct for one restaurant on one server, at the cost of throughput under heavy load.
 - **The key stays optional on the old `POST`.** A client that sends none still gets 409 when it retries a booking that succeeded. It no longer double-books, and the fix is in the client's hands: send a key, or move to the new endpoint.
 - **Keys last 24 hours.** A retry after that is treated as a new request.

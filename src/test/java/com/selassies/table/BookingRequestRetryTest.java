@@ -1,17 +1,5 @@
 package com.selassies.table;
 
-import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
-import org.springframework.context.annotation.Import;
-import org.springframework.http.MediaType;
-import org.springframework.test.annotation.DirtiesContext;
-import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.test.web.servlet.ResultActions;
-
-import java.time.Duration;
-
 import static com.selassies.table.TestBooking.CHRISTMAS_EVE;
 import static org.hamcrest.Matchers.endsWith;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -21,6 +9,17 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import java.time.Duration;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.MediaType;
+import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
 
 // What happens when the same Idempotency-Key arrives more than once (design note §6).
 @SpringBootTest
@@ -79,13 +78,22 @@ class BookingRequestRetryTest {
     }
 
     @Test
-    void showsACancellationOnALateRetryWithoutReviving() throws Exception {
+    void showsACancellationOnALateRetry() throws Exception {
         submit(CHRISTMAS_EVE);
         mockMvc.perform(delete("/api/reservations/3"));
 
         submit(CHRISTMAS_EVE)
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("CANCELLED"));
+    }
+
+    @Test
+    void doesNotReviveACancelledBookingOnALateRetry() throws Exception {
+        submit(CHRISTMAS_EVE);
+        mockMvc.perform(delete("/api/reservations/3"));
+
+        submit(CHRISTMAS_EVE);
+
         reservationsOnChristmasEve().andExpect(jsonPath("$.length()").value(0));
     }
 

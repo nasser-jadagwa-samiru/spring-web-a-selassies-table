@@ -2,7 +2,7 @@ package com.selassies.table.exception;
 
 import com.selassies.table.dto.AlternativesResponse;
 
-public class TableTakenException extends BookingRefusedException {
+public class TableTakenException extends RequestRefusedException {
 
     private final transient AlternativesResponse alternatives;
 

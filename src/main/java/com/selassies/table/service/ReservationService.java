@@ -11,14 +11,13 @@ import com.selassies.table.exception.ReservationCancelledException;
 import com.selassies.table.model.Reservation;
 import com.selassies.table.model.ReservationStatus;
 import com.selassies.table.repository.ReservationRepository;
-import org.springframework.stereotype.Service;
-
 import java.time.LocalDate;
 import java.util.List;
 import java.util.function.Predicate;
+import org.springframework.stereotype.Service;
 
 // Serves the existing reservation endpoints. Reads are answered here; every write is passed to
-// BookingService, so the old endpoints follow the same booking rules as the new one.
+// BookingService, so the old endpoints share the new one's table, seat and overlap checks.
 @Service
 public class ReservationService {
 
@@ -28,8 +27,7 @@ public class ReservationService {
     private final BookingRequestService bookingRequests;
 
     public ReservationService(ReservationRepository reservations, BookingService booking,
-                              ReservationHistoryService reservationHistory,
-                              BookingRequestService bookingRequests) {
+            ReservationHistoryService reservationHistory, BookingRequestService bookingRequests) {
         this.reservations = reservations;
         this.booking = booking;
         this.reservationHistory = reservationHistory;
@@ -37,7 +35,8 @@ public class ReservationService {
     }
 
     public List<ReservationResponse> list(LocalDate date) {
-        List<Reservation> found = date == null ? reservations.findAll() : reservations.findByDate(date);
+        List<Reservation> found =
+                date == null ? reservations.findAll() : reservations.findByDate(date);
         return found.stream()
                 .filter(Predicate.not(Reservation::isCancelled))
                 .map(ReservationService::toResponse)
@@ -52,7 +51,8 @@ public class ReservationService {
     }
 
     public ReservationResponse create(ReservationRequest request) {
-        return toResponse(booking.create(toReservation(null, request), "POST /api/reservations"));
+        return toResponse(booking.create(toReservation(null, request),
+                WriteOrigin.RESERVATION_POST));
     }
 
     // With an Idempotency-Key the old endpoint becomes retry-safe through the same key store as
@@ -80,7 +80,7 @@ public class ReservationService {
         if (reservations.findById(id).isEmpty()) {
             throw new NotFoundException("Reservation " + id + " not found");
         }
-        return reservationHistory.findFor(id);
+        return reservationHistory.listFor(id);
     }
 
     private static Reservation toReservation(Long id, ReservationRequest request) {

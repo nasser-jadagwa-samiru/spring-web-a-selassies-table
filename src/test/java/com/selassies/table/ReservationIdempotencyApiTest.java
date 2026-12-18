@@ -1,5 +1,14 @@
 package com.selassies.table;
 
+import static com.selassies.table.TestBooking.CHRISTMAS_EVE;
+import static org.hamcrest.Matchers.endsWith;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -10,17 +19,8 @@ import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
-import static com.selassies.table.TestBooking.CHRISTMAS_EVE;
-import static org.hamcrest.Matchers.endsWith;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
-// The old POST /api/reservations with an optional Idempotency-Key. Without the header it behaves
-// exactly as before; ReservationApiTest still covers that.
+// The old POST /api/reservations with an optional Idempotency-Key. Without the header nothing
+// about it changes; ReservationApiTest and ReservationRulesApiTest cover that.
 @SpringBootTest
 @AutoConfigureMockMvc
 @Import(TestClockConfig.class)
@@ -71,13 +71,22 @@ class ReservationIdempotencyApiTest {
     }
 
     @Test
-    void reportsACancellationOnALateRetryWithoutReviving() throws Exception {
+    void reportsACancellationOnALateRetry() throws Exception {
         create(KEY, CHRISTMAS_EVE);
         mockMvc.perform(delete("/api/reservations/3"));
 
         create(KEY, CHRISTMAS_EVE)
                 .andExpect(status().isGone())
                 .andExpect(jsonPath("$.code").value("RESERVATION_CANCELLED"));
+    }
+
+    @Test
+    void doesNotReviveACancelledReservationOnALateRetry() throws Exception {
+        create(KEY, CHRISTMAS_EVE);
+        mockMvc.perform(delete("/api/reservations/3"));
+
+        create(KEY, CHRISTMAS_EVE);
+
         reservationsOnChristmasEve().andExpect(jsonPath("$.length()").value(0));
     }
 

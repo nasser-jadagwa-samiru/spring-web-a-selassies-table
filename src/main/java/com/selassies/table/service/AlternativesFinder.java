@@ -8,8 +8,6 @@ import com.selassies.table.model.Reservation;
 import com.selassies.table.model.Sitting;
 import com.selassies.table.model.TableSitting;
 import com.selassies.table.repository.DiningTableRepository;
-import org.springframework.stereotype.Service;
-
 import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDateTime;
@@ -17,6 +15,7 @@ import java.time.LocalTime;
 import java.util.Comparator;
 import java.util.List;
 import java.util.stream.Stream;
+import org.springframework.stereotype.Service;
 
 // Turns a "table taken" into "but these are free". Every suggestion follows the same rules as a
 // booking on the booking-requests endpoint: within opening hours, after now, and free for a full
@@ -34,16 +33,16 @@ public class AlternativesFinder {
     private final Clock clock;
 
     public AlternativesFinder(TableAvailability availability, DiningTableRepository tables,
-                              ReservationRules rules, Clock clock) {
+            ReservationRules rules, Clock clock) {
         this.availability = availability;
         this.tables = tables;
         this.rules = rules;
         this.clock = clock;
     }
 
-    public AlternativesResponse findFor(Reservation refused) {
+    public AlternativesResponse suggestFor(Reservation refused, DiningTable requestedTable) {
         return new AlternativesResponse(freeTimesAtSameTable(refused),
-                freeTablesAtSameTime(refused));
+                freeTablesAtSameTime(refused, requestedTable.getArea()));
     }
 
     // Steps outwards from the requested time, earlier before later on a tie, so the nearest
@@ -55,21 +54,22 @@ public class AlternativesFinder {
                         refused.start().plus(STEP.multipliedBy(step))))
                 .filter(start -> start.toLocalDate().equals(refused.getDate()))
                 .filter(this::isBookable)
-                .filter(start -> isFree(refused.getTableId(), start, refused))
+                .filter(start -> isFree(sittingAt(refused.getTableId(), start), refused))
                 .limit(MAX_SUGGESTIONS)
                 .map(LocalDateTime::toLocalTime)
                 .toList();
     }
 
-    private List<FreeTableResponse> freeTablesAtSameTime(Reservation refused) {
+    // Empty when the requested start itself is not bookable: offering another table at a time
+    // that cannot be booked would not help.
+    private List<FreeTableResponse> freeTablesAtSameTime(Reservation refused, String area) {
         if (!isBookable(refused.start())) {
             return List.of();
         }
-        String area = tables.findById(refused.getTableId()).map(DiningTable::getArea).orElseThrow();
         return tables.findAll().stream()
                 .filter(table -> !table.getId().equals(refused.getTableId()))
                 .filter(table -> table.getSeats() >= refused.getPartySize())
-                .filter(table -> isFree(table.getId(), refused.start(), refused))
+                .filter(table -> isFree(sittingAt(table.getId(), refused.start()), refused))
                 .sorted(Comparator.comparing((DiningTable table) -> !table.getArea().equals(area))
                         .thenComparing(DiningTable::getId))
                 .limit(MAX_SUGGESTIONS)
@@ -83,8 +83,12 @@ public class AlternativesFinder {
                 && rules.isWithinOpeningHours(start.toLocalTime());
     }
 
-    private boolean isFree(Long tableId, LocalDateTime start, Reservation refused) {
-        Sitting sitting = Sitting.startingAt(start, rules.sittingDuration());
-        return availability.isFree(new TableSitting(tableId, sitting), refused.getId());
+    private TableSitting sittingAt(Long tableId, LocalDateTime start) {
+        return new TableSitting(tableId, Sitting.startingAt(start, rules.sittingDuration()));
+    }
+
+    // The refused booking may be one being moved; its own current sitting does not count.
+    private boolean isFree(TableSitting wanted, Reservation refused) {
+        return availability.isFree(wanted, refused.getId());
     }
 }
