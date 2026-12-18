@@ -5,29 +5,27 @@ import com.selassies.table.dto.ReservationRequest;
 import com.selassies.table.dto.ReservationResponse;
 import com.selassies.table.exception.NotFoundException;
 import com.selassies.table.model.Reservation;
-import com.selassies.table.repository.DiningTableRepository;
 import com.selassies.table.repository.ReservationRepository;
 import org.springframework.stereotype.Service;
 
-import java.time.Clock;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.function.Predicate;
 
+// Serves the existing reservation endpoints. Reads are answered here; every write is passed to
+// BookingService, so the old endpoints follow the same booking rules as the new one.
 @Service
 public class ReservationService {
 
     private final ReservationRepository reservations;
-    private final DiningTableRepository tables;
+    private final BookingService booking;
     private final ReservationHistoryService reservationHistory;
-    private final Clock clock;
 
-    public ReservationService(ReservationRepository reservations, DiningTableRepository tables,
-                              ReservationHistoryService reservationHistory, Clock clock) {
+    public ReservationService(ReservationRepository reservations, BookingService booking,
+                              ReservationHistoryService reservationHistory) {
         this.reservations = reservations;
-        this.tables = tables;
+        this.booking = booking;
         this.reservationHistory = reservationHistory;
-        this.clock = clock;
     }
 
     public List<ReservationResponse> list(LocalDate date) {
@@ -38,29 +36,23 @@ public class ReservationService {
                 .toList();
     }
 
-    public ReservationResponse get(Long id) { return toResponse(findConfirmed(id)); }
+    // A cancelled reservation is kept for its history, but these endpoints treat it as gone.
+    public ReservationResponse get(Long id) {
+        return reservations.findConfirmedById(id)
+                .map(ReservationService::toResponse)
+                .orElseThrow(() -> new NotFoundException("Reservation " + id + " not found"));
+    }
 
     public ReservationResponse create(ReservationRequest request) {
-        requireTable(request.tableId());
-        Reservation saved = reservations.save(new Reservation(null, request.tableId(), request.date(),
-                request.time(), request.partySize(), request.guestName(), request.phone()));
-        reservationHistory.recordCreated(saved, "POST /api/reservations");
-        return toResponse(saved);
+        return toResponse(booking.create(toReservation(null, request), "POST /api/reservations"));
     }
 
     public ReservationResponse update(Long id, ReservationRequest request) {
-        Reservation before = findConfirmed(id);
-        requireTable(request.tableId());
-        Reservation saved = reservations.save(new Reservation(id, request.tableId(), request.date(),
-                request.time(), request.partySize(), request.guestName(), request.phone()));
-        reservationHistory.recordUpdated(before, saved);
-        return toResponse(saved);
+        return toResponse(booking.update(toReservation(id, request)));
     }
 
     public void cancel(Long id) {
-        Reservation before = findConfirmed(id);
-        Reservation cancelled = reservations.save(before.cancel(clock.instant()));
-        reservationHistory.recordCancelled(before, cancelled);
+        booking.cancel(id);
     }
 
     // Unlike the other reads, history includes cancelled reservations: that is its purpose.
@@ -71,17 +63,9 @@ public class ReservationService {
         return reservationHistory.findFor(id);
     }
 
-    // A cancelled reservation is kept for its history, but these endpoints treat it as gone.
-    private Reservation findConfirmed(Long id) {
-        return reservations.findById(id)
-                .filter(Predicate.not(Reservation::isCancelled))
-                .orElseThrow(() -> new NotFoundException("Reservation " + id + " not found"));
-    }
-
-    private void requireTable(Long tableId) {
-        if (!tables.existsById(tableId)) {
-            throw new NotFoundException("Table " + tableId + " not found");
-        }
+    private static Reservation toReservation(Long id, ReservationRequest request) {
+        return new Reservation(id, request.tableId(), request.date(), request.time(),
+                request.partySize(), request.guestName(), request.phone());
     }
 
     static ReservationResponse toResponse(Reservation r) {

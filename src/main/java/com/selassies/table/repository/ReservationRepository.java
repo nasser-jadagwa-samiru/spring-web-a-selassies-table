@@ -31,7 +31,15 @@ public class ReservationRepository {
         return findAll().stream().filter(r -> r.getDate().equals(date)).toList();
     }
 
+    public List<Reservation> findByTableId(Long tableId) {
+        return findAll().stream().filter(r -> r.getTableId().equals(tableId)).toList();
+    }
+
     public Optional<Reservation> findById(Long id) { return Optional.ofNullable(store.get(id)); }
+
+    public Optional<Reservation> findConfirmedById(Long id) {
+        return findById(id).filter(r -> !r.isCancelled());
+    }
 
     public Reservation save(Reservation r) {
         Reservation saved = r.getId() != null ? r : r.withId(sequence.incrementAndGet());

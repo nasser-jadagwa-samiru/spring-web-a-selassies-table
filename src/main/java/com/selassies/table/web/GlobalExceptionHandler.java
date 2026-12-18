@@ -1,6 +1,11 @@
 package com.selassies.table.web;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.selassies.table.exception.BookingRefusedException;
+import com.selassies.table.exception.BookingRuleViolationException;
+import com.selassies.table.exception.ErrorCode;
 import com.selassies.table.exception.NotFoundException;
+import com.selassies.table.exception.TableTakenException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -14,7 +19,10 @@ import java.util.Map;
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
-    public record ApiError(Instant timestamp, int status, String error, String message, Map<String, String> fields) {}
+    // code is left out when empty, so the existing 400 and 404 bodies keep exactly their fields.
+    public record ApiError(Instant timestamp, int status, String error, String message,
+                           Map<String, String> fields,
+                           @JsonInclude(JsonInclude.Include.NON_NULL) ErrorCode code) {}
 
     @ExceptionHandler(NotFoundException.class)
     public ResponseEntity<ApiError> notFound(NotFoundException ex) {
@@ -28,8 +36,27 @@ public class GlobalExceptionHandler {
         return build(HttpStatus.BAD_REQUEST, "Invalid request", fields);
     }
 
+    @ExceptionHandler(TableTakenException.class)
+    public ResponseEntity<ApiError> tableTaken(TableTakenException ex) {
+        return refuse(HttpStatus.CONFLICT, ex);
+    }
+
+    @ExceptionHandler(BookingRuleViolationException.class)
+    public ResponseEntity<ApiError> ruleViolated(BookingRuleViolationException ex) {
+        return refuse(HttpStatus.UNPROCESSABLE_CONTENT, ex);
+    }
+
     private ResponseEntity<ApiError> build(HttpStatus status, String message, Map<String, String> fields) {
-        return ResponseEntity.status(status)
-                .body(new ApiError(Instant.now(), status.value(), status.getReasonPhrase(), message, fields));
+        return respond(status, new ApiError(Instant.now(), status.value(), status.getReasonPhrase(),
+                message, fields, null));
+    }
+
+    private ResponseEntity<ApiError> refuse(HttpStatus status, BookingRefusedException ex) {
+        return respond(status, new ApiError(Instant.now(), status.value(), status.getReasonPhrase(),
+                ex.getMessage(), Map.of(), ex.getCode()));
+    }
+
+    private ResponseEntity<ApiError> respond(HttpStatus status, ApiError body) {
+        return ResponseEntity.status(status).body(body);
     }
 }

@@ -1,7 +1,9 @@
 package com.selassies.table.model;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.LocalTime;
 
 public class Reservation {
@@ -44,6 +46,11 @@ public class Reservation {
     // Cancelling keeps the record so a disputed booking can always be reconstructed.
     public Reservation cancel(Instant at) {
         return new Reservation(this, id, at);
+    }
+
+    public Sitting sitting(Duration length) {
+        LocalDateTime start = date.atTime(time);
+        return new Sitting(start, start.plus(length));
     }
 
     public ReservationStatus getStatus() {
