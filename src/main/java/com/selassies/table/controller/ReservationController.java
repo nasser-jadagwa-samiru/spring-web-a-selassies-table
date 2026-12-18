@@ -45,7 +45,7 @@ public class ReservationController {
 
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> delete(@PathVariable Long id) {
-        service.delete(id);
+        service.cancel(id);
         return ResponseEntity.noContent().build();
     }
 }

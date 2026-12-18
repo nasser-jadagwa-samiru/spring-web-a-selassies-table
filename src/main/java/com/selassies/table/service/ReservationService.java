@@ -8,26 +8,34 @@ import com.selassies.table.repository.DiningTableRepository;
 import com.selassies.table.repository.ReservationRepository;
 import org.springframework.stereotype.Service;
 
+import java.time.Clock;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.function.Predicate;
 
 @Service
 public class ReservationService {
 
     private final ReservationRepository reservations;
     private final DiningTableRepository tables;
+    private final Clock clock;
 
-    public ReservationService(ReservationRepository reservations, DiningTableRepository tables) {
+    public ReservationService(ReservationRepository reservations, DiningTableRepository tables,
+                              Clock clock) {
         this.reservations = reservations;
         this.tables = tables;
+        this.clock = clock;
     }
 
     public List<ReservationResponse> list(LocalDate date) {
         List<Reservation> found = date == null ? reservations.findAll() : reservations.findByDate(date);
-        return found.stream().map(ReservationService::toResponse).toList();
+        return found.stream()
+                .filter(Predicate.not(Reservation::isCancelled))
+                .map(ReservationService::toResponse)
+                .toList();
     }
 
-    public ReservationResponse get(Long id) { return toResponse(find(id)); }
+    public ReservationResponse get(Long id) { return toResponse(findConfirmed(id)); }
 
     public ReservationResponse create(ReservationRequest request) {
         requireTable(request.tableId());
@@ -37,20 +45,22 @@ public class ReservationService {
     }
 
     public ReservationResponse update(Long id, ReservationRequest request) {
-        find(id);
+        findConfirmed(id);
         requireTable(request.tableId());
         Reservation saved = reservations.save(new Reservation(id, request.tableId(), request.date(),
                 request.time(), request.partySize(), request.guestName(), request.phone()));
         return toResponse(saved);
     }
 
-    public void delete(Long id) {
-        find(id);
-        reservations.deleteById(id);
+    public void cancel(Long id) {
+        reservations.save(findConfirmed(id).cancel(clock.instant()));
     }
 
-    private Reservation find(Long id) {
-        return reservations.findById(id).orElseThrow(() -> new NotFoundException("Reservation " + id + " not found"));
+    // A cancelled reservation is kept for its history, but these endpoints treat it as gone.
+    private Reservation findConfirmed(Long id) {
+        return reservations.findById(id)
+                .filter(Predicate.not(Reservation::isCancelled))
+                .orElseThrow(() -> new NotFoundException("Reservation " + id + " not found"));
     }
 
     private void requireTable(Long tableId) {

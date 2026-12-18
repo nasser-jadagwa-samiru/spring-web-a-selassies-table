@@ -34,12 +34,8 @@ public class ReservationRepository {
     public Optional<Reservation> findById(Long id) { return Optional.ofNullable(store.get(id)); }
 
     public Reservation save(Reservation r) {
-        Long id = r.getId() != null ? r.getId() : sequence.incrementAndGet();
-        Reservation saved = new Reservation(id, r.getTableId(), r.getDate(), r.getTime(),
-                r.getPartySize(), r.getGuestName(), r.getPhone());
-        store.put(id, saved);
+        Reservation saved = r.getId() != null ? r : r.withId(sequence.incrementAndGet());
+        store.put(saved.getId(), saved);
         return saved;
     }
-
-    public void deleteById(Long id) { store.remove(id); }
 }
