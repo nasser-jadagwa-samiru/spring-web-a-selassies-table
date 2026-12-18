@@ -13,10 +13,9 @@ public class BookingRequestRepository {
     private final Map<Long, BookingRequest> store = new ConcurrentHashMap<>();
     private final AtomicLong sequence = new AtomicLong();
 
+    // A booking request is never changed once made, so saving always stores a new one.
     public BookingRequest save(BookingRequest request) {
-        BookingRequest saved = request.id() != null
-                ? request
-                : request.withId(sequence.incrementAndGet());
+        BookingRequest saved = request.withId(sequence.incrementAndGet());
         store.put(saved.id(), saved);
         return saved;
     }

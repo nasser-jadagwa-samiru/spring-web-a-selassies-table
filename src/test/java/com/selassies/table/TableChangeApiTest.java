@@ -89,4 +89,16 @@ class TableChangeApiTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.label").value("Corner table"));
     }
+
+    @Test
+    void refusesToChangeATableThatDoesNotExist() throws Exception {
+        mockMvc.perform(put("/api/tables/99").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"label\":\"T9\",\"seats\":4,\"area\":\"Terrace\"}"))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void refusesToDeleteATableThatDoesNotExist() throws Exception {
+        mockMvc.perform(delete("/api/tables/99")).andExpect(status().isNotFound());
+    }
 }

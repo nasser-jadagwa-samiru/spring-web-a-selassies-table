@@ -110,7 +110,8 @@ public class ReservationController {
                             description = "Always true on a retry",
                             schema = @Schema(type = "string"))})
     @ApiResponse(responseCode = "400",
-            description = BAD_BODY + "; or IDEMPOTENCY_KEY_MISSING for a blank key",
+            description = BAD_BODY + "; or IDEMPOTENCY_KEY_MISSING for a blank key, or "
+                    + "IDEMPOTENCY_KEY_TOO_LONG for one over 255 characters",
             content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
                     schema = @Schema(implementation = ApiError.class)))
     @ApiResponse(responseCode = "404", description = "No table with that id",
@@ -129,7 +130,8 @@ public class ReservationController {
                     schema = @Schema(implementation = ApiError.class)))
     public ResponseEntity<ReservationResponse> create(
             @Parameter(description = "Optional. A unique value per booking, reused on retries. "
-                    + "Sent blank, it is refused with 400 IDEMPOTENCY_KEY_MISSING.")
+                    + "At most 255 characters. Sent blank, it is refused with 400 "
+                    + "IDEMPOTENCY_KEY_MISSING.")
             @RequestHeader(name = IdempotencyHeaders.KEY, required = false)
             String idempotencyKey,
             @Valid @RequestBody ReservationRequest request) {

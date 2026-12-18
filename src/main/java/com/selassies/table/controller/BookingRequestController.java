@@ -57,7 +57,8 @@ public class BookingRequestController {
                             description = "Always true on a retry",
                             schema = @Schema(type = "string"))})
     @ApiResponse(responseCode = "400",
-            description = "IDEMPOTENCY_KEY_MISSING; invalid or unreadable fields, named in "
+            description = "IDEMPOTENCY_KEY_MISSING; IDEMPOTENCY_KEY_TOO_LONG (over 255 "
+                    + "characters); invalid or unreadable fields, named in "
                     + "fields; or a body that is not JSON",
             content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
                     schema = @Schema(implementation = ApiError.class)))
@@ -77,7 +78,8 @@ public class BookingRequestController {
                     schema = @Schema(implementation = ApiError.class)))
     public ResponseEntity<BookingRequestResponse> submit(
             @Parameter(required = true, description = "A client-generated id, such as a UUID, "
-                    + "created before the first send and reused on every retry of that booking")
+                    + "created before the first send and reused on every retry of that booking; "
+                    + "at most 255 characters")
             // Optional to Spring only, so the service answers a missing key with its own 400.
             @RequestHeader(name = IdempotencyHeaders.KEY, required = false)
             String idempotencyKey,

@@ -17,7 +17,7 @@ The **Spring Web Fundamentals** applied lab. The starter was a working, layered 
 | --- | --- |
 | [DESIGN.md](DESIGN.md) | The API design note: resource model, URIs, status codes, and exactly what happens when the same request arrives twice. |
 | [docs/RATIONALE.md](docs/RATIONALE.md) | Why this retry-safety mechanism and these status codes, and how the design takes on the coming waitlist. |
-| [docs/TESTING.md](docs/TESTING.md) | What the 126 tests cover, and what they do not. |
+| [docs/TESTING.md](docs/TESTING.md) | What the 146 tests cover, and what they do not. |
 | [docs/openapi.json](docs/openapi.json) | The OpenAPI spec, error shapes included. A test keeps it identical to what the code generates. |
 
 ## Running it
@@ -26,7 +26,7 @@ Needs JDK 21 and Maven.
 
 ```bash
 mvn spring-boot:run      # starts the API on http://localhost:8080
-mvn test                 # runs all 126 tests
+mvn verify               # runs all 146 tests; fails below 100% line and branch coverage
 ```
 
 While it runs, the API description is at `http://localhost:8080/swagger-ui.html` and the raw spec at `http://localhost:8080/v3/api-docs`.

@@ -5,6 +5,7 @@ import com.selassies.table.dto.AlternativesResponse;
 import com.selassies.table.exception.BookingRuleViolationException;
 import com.selassies.table.exception.ErrorCode;
 import com.selassies.table.exception.IdempotencyKeyMissingException;
+import com.selassies.table.exception.IdempotencyKeyTooLongException;
 import com.selassies.table.exception.NotFoundException;
 import com.selassies.table.exception.RequestRefusedException;
 import com.selassies.table.exception.ReservationCancelledException;
@@ -80,8 +81,9 @@ public class GlobalExceptionHandler {
                 Map.of(ex.getName(), WRONG_FORMAT));
     }
 
-    @ExceptionHandler(IdempotencyKeyMissingException.class)
-    public ResponseEntity<ApiError> keyMissing(IdempotencyKeyMissingException ex) {
+    @ExceptionHandler({IdempotencyKeyMissingException.class,
+            IdempotencyKeyTooLongException.class})
+    public ResponseEntity<ApiError> badKey(RequestRefusedException ex) {
         return refusalResponse(HttpStatus.BAD_REQUEST, ex);
     }
 

@@ -51,7 +51,7 @@ public class TableService {
 
     public TableResponse update(Long id, TableRequest request) {
         return writeLock.call(() -> {
-            find(id);
+            requireExists(id);
             requireRoomForUpcomingParties(id, request.seats());
             return toResponse(tables.save(
                     new DiningTable(id, request.label(), request.seats(), request.area())));
@@ -60,7 +60,7 @@ public class TableService {
 
     public void delete(Long id) {
         writeLock.execute(() -> {
-            find(id);
+            requireExists(id);
             requireNoUpcomingBookings(id);
             tables.deleteById(id);
         });
@@ -95,6 +95,12 @@ public class TableService {
                 .filter(reservation ->
                         reservation.sitting(rules.sittingDuration()).end().isAfter(now))
                 .toList();
+    }
+
+    private void requireExists(Long id) {
+        if (!tables.existsById(id)) {
+            throw new NotFoundException("Table " + id + " not found");
+        }
     }
 
     private DiningTable find(Long id) {

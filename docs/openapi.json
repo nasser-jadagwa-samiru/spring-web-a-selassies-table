@@ -21,7 +21,7 @@
         "description" : "Send the same Idempotency-Key with every retry of one booking. A repeat with the same key and body creates nothing new.",
         "operationId" : "submit",
         "parameters" : [ {
-          "description" : "A client-generated id, such as a UUID, created before the first send and reused on every retry of that booking",
+          "description" : "A client-generated id, such as a UUID, created before the first send and reused on every retry of that booking; at most 255 characters",
           "in" : "header",
           "name" : "Idempotency-Key",
           "required" : true,
@@ -93,7 +93,7 @@
                 }
               }
             },
-            "description" : "IDEMPOTENCY_KEY_MISSING; invalid or unreadable fields, named in fields; or a body that is not JSON"
+            "description" : "IDEMPOTENCY_KEY_MISSING; IDEMPOTENCY_KEY_TOO_LONG (over 255 characters); invalid or unreadable fields, named in fields; or a body that is not JSON"
           },
           "404" : {
             "content" : {
@@ -222,7 +222,7 @@
         "description" : "Without the header a retry is not recognised: a retry after a lost response gets 409 for the diner's own booking. With it, a retry gets the same reservation back. Keys are shared with booking requests.",
         "operationId" : "create_1",
         "parameters" : [ {
-          "description" : "Optional. A unique value per booking, reused on retries. Sent blank, it is refused with 400 IDEMPOTENCY_KEY_MISSING.",
+          "description" : "Optional. A unique value per booking, reused on retries. At most 255 characters. Sent blank, it is refused with 400 IDEMPOTENCY_KEY_MISSING.",
           "in" : "header",
           "name" : "Idempotency-Key",
           "required" : false,
@@ -292,7 +292,7 @@
                 }
               }
             },
-            "description" : "Invalid or unreadable fields, named in fields; or a body that is not JSON; or IDEMPOTENCY_KEY_MISSING for a blank key"
+            "description" : "Invalid or unreadable fields, named in fields; or a body that is not JSON; or IDEMPOTENCY_KEY_MISSING for a blank key, or IDEMPOTENCY_KEY_TOO_LONG for one over 255 characters"
           },
           "404" : {
             "content" : {
@@ -814,7 +814,7 @@
           },
           "code" : {
             "type" : "string",
-            "enum" : [ "IDEMPOTENCY_KEY_MISSING", "IDEMPOTENCY_KEY_REUSED", "TABLE_TAKEN", "PARTY_TOO_LARGE", "BOOKING_IN_PAST", "OUTSIDE_OPENING_HOURS", "TABLE_HAS_BOOKINGS", "SEATS_BELOW_BOOKED_PARTY", "RESERVATION_CANCELLED" ]
+            "enum" : [ "IDEMPOTENCY_KEY_MISSING", "IDEMPOTENCY_KEY_TOO_LONG", "IDEMPOTENCY_KEY_REUSED", "TABLE_TAKEN", "PARTY_TOO_LARGE", "BOOKING_IN_PAST", "OUTSIDE_OPENING_HOURS", "TABLE_HAS_BOOKINGS", "SEATS_BELOW_BOOKED_PARTY", "RESERVATION_CANCELLED" ]
           },
           "error" : {
             "type" : "string"
@@ -928,7 +928,8 @@
           },
           "guestName" : {
             "type" : "string",
-            "minLength" : 1
+            "maxLength" : 100,
+            "minLength" : 0
           },
           "partySize" : {
             "type" : "integer",
@@ -937,7 +938,8 @@
           },
           "phone" : {
             "type" : "string",
-            "minLength" : 1
+            "maxLength" : 20,
+            "minLength" : 0
           },
           "tableId" : {
             "type" : "integer",
@@ -1017,15 +1019,18 @@
         "properties" : {
           "area" : {
             "type" : "string",
-            "minLength" : 1
+            "maxLength" : 50,
+            "minLength" : 0
           },
           "label" : {
             "type" : "string",
-            "minLength" : 1
+            "maxLength" : 50,
+            "minLength" : 0
           },
           "seats" : {
             "type" : "integer",
             "format" : "int32",
+            "maximum" : 20,
             "minimum" : 1
           }
         },

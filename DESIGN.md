@@ -50,7 +50,7 @@ Times come back as `HH:mm:ss`, the format the existing endpoints already use; re
 ## 4. Status codes
 
 Errors use the existing `ApiError` shape (`timestamp, status, error, message, fields`). Two optional fields are added, and both are left out of the JSON when they are not set, so existing 400 and 404 bodies keep exactly the fields they have today:
-- `code`: set only where the status alone does not say what went wrong: the missing-key 400, the 409s, the 410 and the 422s.
+- `code`: set only where the status alone does not say what went wrong: the two key 400s, the 409s, the 410 and the 422s.
 - `alternatives`: set only on a `TABLE_TAKEN` 409 (§8), and always present there, even when both of its lists are empty.
 
 | Situation | Status | `code` | Why this status |
@@ -58,6 +58,8 @@ Errors use the existing `ApiError` shape (`timestamp, status, error, message, fi
 | Booking created | **201** + `Location` | — | A new resource now exists. |
 | Same key, same body (a retry) | **200** + `Location` + `Idempotency-Replayed: true` | — | Nothing new was created. Returns the booking request's current state. |
 | `Idempotency-Key` header missing or blank | **400** | `IDEMPOTENCY_KEY_MISSING` | The request is malformed. Retry safety is required on this endpoint. |
+| `Idempotency-Key` longer than 255 characters (on either endpoint) | **400** | `IDEMPOTENCY_KEY_TOO_LONG` | Malformed input (§5). |
+| A value over its limit: a date without a four-digit year, more than 20 seats, text too long | **400** | — (`fields` names each bad field) | Malformed input (§5). Applies to the existing endpoints too. |
 | Invalid fields (missing date, party size 0, …) or a value that cannot be read (`"time": "25:99"`, `"partySize": "three"`) | **400** | — (`fields` names each bad field) | Malformed input. The same body the existing endpoints return today. |
 | Body missing or not JSON | **400** | — (`message` says so; no field to name) | Malformed input. |
 | A path id or `?date=` filter in the wrong format (`/abc`) | **400** | — (`fields` names the parameter) | Malformed input. Applies to the existing endpoints too; before, these 400s did not use the `ApiError` shape. |
@@ -81,6 +83,13 @@ The rule throughout: **400** means "fix how you wrote the request", **422** mean
 - **Opening hours.** Assumption: bookings must start between **12:00 and 20:00** inclusive, so the last sitting ends at 22:00. Also configurable.
 - **Not in the past.** The date and time must be later than now.
 - **IDs are never reused.** A cancelled reservation keeps its id forever, so a disputed booking can always be traced.
+- **Input limits.** Assumptions, set as constants in the request DTOs, that stop absurd input on every endpoint:
+  - a date has a four-digit year, from 0001-01-01 to 9999-12-31 (JSON can carry years such as +999999999, which Java reads but cannot add a sitting to);
+  - a table seats at most 20, and its label and area are at most 50 characters;
+  - a guest name is at most 100 characters and a phone number at most 20;
+  - an `Idempotency-Key` is at most 255 characters.
+
+  The party size has no limit of its own, because it is always checked against the table's seats.
 
 The overlap and seat rules are checked on every write, old endpoints included (§7). Opening hours and past dates are checked on the new endpoint only.
 
@@ -227,9 +236,10 @@ The existing `ReservationApiTest` and `TableApiTest` must pass unchanged.
 | Old endpoints | Old POST onto a taken slot → 409. Old POST with a party too large → 422. PUT onto a taken slot → 409. PUT onto a table too small → 422. PUT within the booking's own slot → 200. PUT on a cancelled id → 404. DELETE then GET → 404, while history still shows `CANCELLED`. |
 | Key on the old `POST` | With a key → 201. Retry → 200 with `Location`, `Idempotency-Replayed: true`, one reservation. Different body → 422. Retry after a cancel → 410, nothing recreated. Blank key → 400. A refused request, then the corrected one with the same key → 201. Past date and 23:00 still accepted. History records the old endpoint. A key first used on `/api/booking-requests` → 200 with the same reservation. |
 | History | Create, update, then cancel → three events, oldest first. Each kind of event is checked for its `action`, `at`, `via`, `before` and `after`. |
-| Table changes | Delete or shrink a table with an upcoming booking → 409. Delete with only past or cancelled bookings → 204. Shrink to exactly the largest party, or rename → 200. |
+| Table changes | Delete or shrink a table with an upcoming booking → 409. Delete with only past or cancelled bookings → 204. Shrink to exactly the largest party, or rename → 200. Change or delete a table that does not exist → 404. |
+| Input limits | Each limit on both sides of its edge (§5). The extreme dates that used to end in a 500 → 400. A key of 256 characters → 400 on both endpoints. |
 | Bodies unchanged | Existing 400 and 404 bodies have no `code` or `alternatives` field. |
 
 Every test whose result depends on the current time fixes the `Clock` to 2026-12-18 10:00 UTC, so its booking dates never drift into the past and start failing.
 
-What the tests cover, and what they do not, is in [docs/TESTING.md](docs/TESTING.md).
+`mvn verify` measures coverage with JaCoCo and fails below 100% line and branch coverage. What the tests cover, and what they do not, is in [docs/TESTING.md](docs/TESTING.md).
