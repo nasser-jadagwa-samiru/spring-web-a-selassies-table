@@ -1,0 +1,920 @@
+{
+  "openapi" : "3.1.0",
+  "info" : {
+    "description" : "Tables and reservations, plus a retry-safe way to reserve a table (POST /api/booking-requests). Every error uses the ApiError shape; code and alternatives appear only where they apply.",
+    "title" : "Selassie's Table: Reservations API",
+    "version" : "1.1.0"
+  },
+  "servers" : [ {
+    "url" : "http://localhost:8080"
+  } ],
+  "tags" : [ {
+    "description" : "The original reservation endpoints, kept for the existing booking app. Writes follow the same booking rules as booking requests.",
+    "name" : "Reservations"
+  }, {
+    "description" : "Reserve a table safely over an unreliable connection",
+    "name" : "Booking requests"
+  } ],
+  "paths" : {
+    "/api/booking-requests" : {
+      "post" : {
+        "description" : "Send the same Idempotency-Key with every retry of one booking. A repeat with the same key and body creates nothing new.",
+        "operationId" : "submit",
+        "parameters" : [ {
+          "description" : "A client-generated id, such as a UUID, created before the first send and reused on every retry of that booking",
+          "in" : "header",
+          "name" : "Idempotency-Key",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ReservationRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/BookingRequestResponse"
+                }
+              }
+            },
+            "description" : "A retry: the key and body were seen before, nothing new was created, and the booking request is returned as it is now (it may since be CANCELLED)",
+            "headers" : {
+              "Idempotency-Replayed" : {
+                "description" : "Always true on a retry",
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              },
+              "Location" : {
+                "description" : "Where the booking request can be read",
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "201" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/BookingRequestResponse"
+                }
+              }
+            },
+            "description" : "Booking created",
+            "headers" : {
+              "Location" : {
+                "description" : "Where the booking request can be read",
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "400" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description" : "IDEMPOTENCY_KEY_MISSING, or invalid fields (named in fields)"
+          },
+          "404" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description" : "No table with that id"
+          },
+          "409" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description" : "TABLE_TAKEN: the table is booked for an overlapping sitting; alternatives lists free times at that table and other free tables"
+          },
+          "422" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description" : "Well-formed but impossible: PARTY_TOO_LARGE, BOOKING_IN_PAST, OUTSIDE_OPENING_HOURS, or IDEMPOTENCY_KEY_REUSED for a key already used with a different body"
+          }
+        },
+        "summary" : "Reserve a table, safe to retry",
+        "tags" : [ "Booking requests" ]
+      }
+    },
+    "/api/booking-requests/{id}" : {
+      "get" : {
+        "operationId" : "get_2",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/BookingRequestResponse"
+                }
+              }
+            },
+            "description" : "The booking request as it is now"
+          },
+          "404" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description" : "No booking request with that id"
+          }
+        },
+        "summary" : "Read a booking request and its current outcome",
+        "tags" : [ "Booking requests" ]
+      }
+    },
+    "/api/reservations" : {
+      "get" : {
+        "operationId" : "list_1",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "date",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "format" : "date"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "array",
+                  "items" : {
+                    "$ref" : "#/components/schemas/ReservationResponse"
+                  }
+                }
+              }
+            },
+            "description" : "The reservations"
+          }
+        },
+        "summary" : "List reservations, optionally for one date; cancelled ones are left out",
+        "tags" : [ "Reservations" ]
+      },
+      "post" : {
+        "operationId" : "create_1",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ReservationRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ReservationResponse"
+                }
+              }
+            },
+            "description" : "Reservation created",
+            "headers" : {
+              "Location" : {
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "400" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description" : "Invalid fields, named in fields"
+          },
+          "404" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description" : "No table with that id"
+          },
+          "409" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description" : "TABLE_TAKEN, with alternatives"
+          },
+          "422" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description" : "PARTY_TOO_LARGE"
+          }
+        },
+        "summary" : "Make a reservation (not retry-safe: use booking requests for that)",
+        "tags" : [ "Reservations" ]
+      }
+    },
+    "/api/reservations/{id}" : {
+      "delete" : {
+        "description" : "The record is kept with status CANCELLED for its history, but these endpoints then treat it as gone.",
+        "operationId" : "delete_1",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "responses" : {
+          "204" : {
+            "description" : "Cancelled"
+          },
+          "404" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description" : "No reservation with that id, or it was already cancelled"
+          }
+        },
+        "summary" : "Cancel a reservation",
+        "tags" : [ "Reservations" ]
+      },
+      "get" : {
+        "operationId" : "get_1",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ReservationResponse"
+                }
+              }
+            },
+            "description" : "The reservation"
+          },
+          "404" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description" : "No reservation with that id, or it was cancelled"
+          }
+        },
+        "summary" : "Fetch one reservation",
+        "tags" : [ "Reservations" ]
+      },
+      "put" : {
+        "operationId" : "update_1",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ReservationRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ReservationResponse"
+                }
+              }
+            },
+            "description" : "The changed reservation"
+          },
+          "400" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description" : "Invalid fields, named in fields"
+          },
+          "404" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description" : "No such reservation (or it was cancelled), or no such table"
+          },
+          "409" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description" : "TABLE_TAKEN, with alternatives"
+          },
+          "422" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description" : "PARTY_TOO_LARGE"
+          }
+        },
+        "summary" : "Change a reservation",
+        "tags" : [ "Reservations" ]
+      }
+    },
+    "/api/reservations/{id}/history" : {
+      "get" : {
+        "description" : "Works for cancelled reservations too. Reservations seeded at startup start with an empty history.",
+        "operationId" : "history",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "array",
+                  "items" : {
+                    "$ref" : "#/components/schemas/ReservationEventResponse"
+                  }
+                }
+              }
+            },
+            "description" : "The events"
+          },
+          "404" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description" : "No reservation with that id ever existed"
+          }
+        },
+        "summary" : "Every create, update and cancel of a reservation, oldest first",
+        "tags" : [ "Reservations" ]
+      }
+    },
+    "/api/tables" : {
+      "get" : {
+        "operationId" : "list",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "array",
+                  "items" : {
+                    "$ref" : "#/components/schemas/TableResponse"
+                  }
+                }
+              }
+            },
+            "description" : "The tables"
+          }
+        },
+        "summary" : "List the tables",
+        "tags" : [ "Tables" ]
+      },
+      "post" : {
+        "operationId" : "create",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/TableRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/TableResponse"
+                }
+              }
+            },
+            "description" : "Table created",
+            "headers" : {
+              "Location" : {
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "400" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description" : "Invalid fields, named in fields"
+          }
+        },
+        "summary" : "Add a table",
+        "tags" : [ "Tables" ]
+      }
+    },
+    "/api/tables/{id}" : {
+      "delete" : {
+        "operationId" : "delete",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "responses" : {
+          "204" : {
+            "description" : "Removed"
+          },
+          "404" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description" : "No table with that id"
+          }
+        },
+        "summary" : "Remove a table",
+        "tags" : [ "Tables" ]
+      },
+      "get" : {
+        "operationId" : "get",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/TableResponse"
+                }
+              }
+            },
+            "description" : "The table"
+          },
+          "404" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description" : "No table with that id"
+          }
+        },
+        "summary" : "Fetch one table",
+        "tags" : [ "Tables" ]
+      },
+      "put" : {
+        "operationId" : "update",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/TableRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/TableResponse"
+                }
+              }
+            },
+            "description" : "The changed table"
+          },
+          "400" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description" : "Invalid fields, named in fields"
+          },
+          "404" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description" : "No table with that id"
+          }
+        },
+        "summary" : "Change a table",
+        "tags" : [ "Tables" ]
+      }
+    }
+  },
+  "components" : {
+    "schemas" : {
+      "AlternativesResponse" : {
+        "type" : "object",
+        "properties" : {
+          "sameTable" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string",
+              "format" : "time-local"
+            }
+          },
+          "sameTime" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/FreeTableResponse"
+            }
+          }
+        }
+      },
+      "ApiError" : {
+        "type" : "object",
+        "properties" : {
+          "alternatives" : {
+            "$ref" : "#/components/schemas/AlternativesResponse"
+          },
+          "code" : {
+            "type" : "string",
+            "enum" : [ "IDEMPOTENCY_KEY_MISSING", "IDEMPOTENCY_KEY_REUSED", "TABLE_TAKEN", "PARTY_TOO_LARGE", "BOOKING_IN_PAST", "OUTSIDE_OPENING_HOURS" ]
+          },
+          "error" : {
+            "type" : "string"
+          },
+          "fields" : {
+            "type" : "object",
+            "additionalProperties" : {
+              "type" : "string"
+            }
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "timestamp" : {
+            "type" : "string",
+            "format" : "date-time"
+          }
+        }
+      },
+      "BookingRequestResponse" : {
+        "type" : "object",
+        "properties" : {
+          "date" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "endsAt" : {
+            "type" : "string",
+            "format" : "time-local"
+          },
+          "guestName" : {
+            "type" : "string"
+          },
+          "id" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "partySize" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "phone" : {
+            "type" : "string"
+          },
+          "reservationId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "status" : {
+            "type" : "string",
+            "enum" : [ "CONFIRMED", "CANCELLED" ]
+          },
+          "tableId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "time" : {
+            "type" : "string",
+            "format" : "time-local"
+          }
+        }
+      },
+      "FreeTableResponse" : {
+        "type" : "object",
+        "properties" : {
+          "area" : {
+            "type" : "string"
+          },
+          "seats" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "tableId" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }
+      },
+      "ReservationEventResponse" : {
+        "type" : "object",
+        "properties" : {
+          "action" : {
+            "type" : "string",
+            "enum" : [ "CREATED", "UPDATED", "CANCELLED" ]
+          },
+          "after" : {
+            "$ref" : "#/components/schemas/ReservationStateResponse"
+          },
+          "at" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "before" : {
+            "$ref" : "#/components/schemas/ReservationStateResponse"
+          },
+          "via" : {
+            "type" : "string"
+          }
+        }
+      },
+      "ReservationRequest" : {
+        "type" : "object",
+        "properties" : {
+          "date" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "guestName" : {
+            "type" : "string",
+            "minLength" : 1
+          },
+          "partySize" : {
+            "type" : "integer",
+            "format" : "int32",
+            "minimum" : 1
+          },
+          "phone" : {
+            "type" : "string",
+            "minLength" : 1
+          },
+          "tableId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "time" : {
+            "type" : "string",
+            "format" : "time-local"
+          }
+        },
+        "required" : [ "date", "guestName", "phone", "tableId", "time" ]
+      },
+      "ReservationResponse" : {
+        "type" : "object",
+        "properties" : {
+          "date" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "guestName" : {
+            "type" : "string"
+          },
+          "id" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "partySize" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "phone" : {
+            "type" : "string"
+          },
+          "tableId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "time" : {
+            "type" : "string",
+            "format" : "time-local"
+          }
+        }
+      },
+      "ReservationStateResponse" : {
+        "type" : "object",
+        "properties" : {
+          "date" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "guestName" : {
+            "type" : "string"
+          },
+          "partySize" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "phone" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "string",
+            "enum" : [ "CONFIRMED", "CANCELLED" ]
+          },
+          "tableId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "time" : {
+            "type" : "string",
+            "format" : "time-local"
+          }
+        }
+      },
+      "TableRequest" : {
+        "type" : "object",
+        "properties" : {
+          "area" : {
+            "type" : "string",
+            "minLength" : 1
+          },
+          "label" : {
+            "type" : "string",
+            "minLength" : 1
+          },
+          "seats" : {
+            "type" : "integer",
+            "format" : "int32",
+            "minimum" : 1
+          }
+        },
+        "required" : [ "area", "label" ]
+      },
+      "TableResponse" : {
+        "type" : "object",
+        "properties" : {
+          "area" : {
+            "type" : "string"
+          },
+          "id" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "label" : {
+            "type" : "string"
+          },
+          "seats" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        }
+      }
+    }
+  }
+}
